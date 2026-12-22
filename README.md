@@ -9,7 +9,7 @@ no accounts. Trips and everything learned stay in your browser.
 | What | Who | When | What it sees |
 |---|---|---|---|
 | Map pictures | OpenFreeMap | while pictures are on | the part of the map on screen |
-| Streets | Private.coffee Overpass | when you tap to load an area | the edges of that area |
+| Streets | dresel.systems Overpass, or Private.coffee if it is down | when you tap to load an area | the edges of that area |
 | Address search | OpenStreetMap Nominatim | when you tap to search online | the words typed, the rough area |
 
 Map data © OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, © OpenMapTiles.

@@ -8,9 +8,20 @@ const MAX_KM2 = 450;
 
 /** Downloads real streets and named places for a box on the map: [south, west, north, east]. */
 export class StreetDownloader {
-  constructor({ config = SERVICES.streets, client } = {}) {
+  constructor({ config = SERVICES.streets, clientFor } = {}) {
     this.config = config;
-    this.client = client || new PoliteClient({ name: 'the street data service', minGapMs: config.minGapMs });
+    this.clientFor = clientFor || (() => new PoliteClient({ name: 'the street data service', minGapMs: config.minGapMs }));
+    this.clients = new Map(); // one per server, so each keeps its own pace
+  }
+
+  client(server) {
+    if (!this.clients.has(server.endpoint)) this.clients.set(server.endpoint, this.clientFor(server));
+    return this.clients.get(server.endpoint);
+  }
+
+  /** Servers that hold the whole box, best first. */
+  serversFor([s, w, n, e]) {
+    return this.config.servers.filter((v) => !v.areas || v.areas.some((a) => s >= a[0] && w >= a[1] && n <= a[2] && e <= a[3]));
   }
 
   /** The box reaching `metres` in each direction from a point. */
@@ -29,9 +40,22 @@ node(w.r);out skel qt;
 nwr["name"][~"^(${PLACES})$"~"."](${b});out tags center qt;`;
   }
 
+  /** Ask each server in turn until one answers. Reports the last failure when none does. */
+  async ask(box) {
+    let failure = new ServiceError('No street data service covers that area.');
+    for (const server of this.serversFor(box)) {
+      try {
+        const json = await this.client(server).json(server.endpoint, { method: 'POST', body: new URLSearchParams({ data: StreetDownloader.query(box) }) });
+        if (Array.isArray(json?.elements)) return json;
+        failure = new ServiceError('The street data service is not working right now. Try again later.', { down: true });
+      } catch (e) { if (!e.down) throw e; failure = e; }
+    }
+    throw failure;
+  }
+
   async load(box) {
     if (StreetDownloader.km2(box) > MAX_KM2) throw new ServiceError('That area is too big for one download. Pick a smaller one.');
-    const json = await this.client.json(this.config.endpoint, { method: 'POST', body: new URLSearchParams({ data: StreetDownloader.query(box) }) });
+    const json = await this.ask(box);
     if (/timed out|out of memory/i.test(json.remark || '')) throw new ServiceError('That area is too big for one download. Pick a smaller one.');
     const raw = OsmImporter.readOverpass(json);
     if (!raw.ways.length) throw new ServiceError('No drivable streets were found there.');

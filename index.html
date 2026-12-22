@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org https://overpass.private.coffee https://nominatim.openstreetmap.org; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org https://ovp.dresel.systems https://overpass.private.coffee https://nominatim.openstreetmap.org; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <meta name="description" content="A road map and turn-by-turn guide that learns from your own drives.">
 <meta name="theme-color" content="#1d5fd6">
 <link rel="manifest" href="manifest.webmanifest">
@@ -38,6 +38,7 @@ html:not([data-host=web]) .web-only,html[data-host=web] .claude-only{display:non
 .top{position:absolute;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:5;max-width:560px}
 .searchbar{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:28px;box-shadow:var(--shadow);padding:4px 6px 4px 16px}
 .searchbar input{flex:1;border:0;background:transparent;font-size:16px;height:44px;outline:none}
+.searchbar input::-webkit-search-cancel-button{display:none}
 .iconbtn{width:44px;height:44px;border:0;border-radius:22px;background:transparent;display:grid;place-items:center;color:var(--ink)}
 .iconbtn svg{width:22px;height:22px}
 .results{margin-top:8px;background:var(--panel);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
@@ -286,7 +287,7 @@ ol.howto{padding-left:20px;margin:6px 0}ol.howto li{margin:4px 0}
         <h3>What leaves this phone</h3>
         <div class="note"><b>Your trips never do.</b> GPS points, saved places and everything learned stay in this browser.</div>
         <div class="note"><b>Map pictures</b> come from OpenFreeMap. It sees which part of the map is on your screen, so roughly where you are. Turn them off in the layers menu.</div>
-        <div class="note"><b>Streets</b> come from Private.coffee's OpenStreetMap server. It sees the edges of the area you load, only when you tap to load.</div>
+        <div class="note"><b>Streets</b> come from a public OpenStreetMap server run by volunteers (dresel.systems, or Private.coffee if that is down). It sees the edges of the area you load, only when you tap to load, and keeps its logs for about two weeks.</div>
         <div class="note"><b>Address search</b> goes to OpenStreetMap only when you tap Search all addresses online. It sees the words you typed and roughly which town the map is on.</div>
       </div>
       <h3>Limits to know about</h3>
