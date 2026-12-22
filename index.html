@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org https://overpass.private.coffee https://nominatim.openstreetmap.org; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="A road map and turn-by-turn guide that learns from your own drives.">
+<meta name="theme-color" content="#1d5fd6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Map system</title>
+<style>
+@font-face{font-family:Figtree;src:url(./vendor/figtree/figtree-latin-wght-normal.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#171a20);--panel:light-dark(#ffffff,#1d2128);--panel-2:light-dark(#f3f1ec,#252a33);--ink:light-dark(#16181c,#eef0f3);--ink-2:light-dark(#555b66,#a9b0bb);--line:light-dark(#e3dfd6,#323844);
+--accent:light-dark(#c2185b,#ff5a9e);--route:light-dark(#1d5fd6,#5b95ff);--trace:light-dark(#8a8f98,#7b8290);--good:light-dark(#137a3f,#4fd18b);--warn:light-dark(#a15c00,#ffb547);
+--map-ground:light-dark(#ece8df,#12151a);--map-block:light-dark(#e4dfd3,#171b21);--map-casing:light-dark(#cbc3b4,#05070a);--map-local:light-dark(#ffffff,#343b46);--map-arterial:light-dark(#f6c453,#8d6c1c);--map-highway:light-dark(#ee8a3c,#b3561c);--map-label:light-dark(#3b3f46,#d4d8de);
+--shadow:0 6px 24px light-dark(rgba(30,25,15,.18),rgba(0,0,0,.55))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+#app{position:fixed;inset:0}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#pictures{position:absolute;inset:0}
+html:not([data-host=web]) .web-only,html[data-host=web] .claude-only{display:none!important}
+.gpschip{position:absolute;left:12px;top:calc(72px + env(safe-area-inset-top));z-index:6;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 12px;font-size:14px;font-weight:600;max-width:calc(100% - 90px)}
+.driving .gpschip,.driving .fabs{top:calc(150px + env(safe-area-inset-top))}
+.driving .layermenu{top:calc(150px + env(safe-area-inset-top))}
+.credit{position:absolute;left:8px;bottom:calc(46dvh + 6px);z-index:3;font-size:11px;line-height:1.3;color:#333;background:rgba(255,255,255,.82);border-radius:6px;padding:2px 7px;max-width:calc(100% - 16px)}
+.credit a{color:#1c4fa0;text-decoration:none}
+.sheet[data-size=min]~.credit{bottom:124px}.sheet[data-size=max]~.credit{bottom:calc(86dvh + 4px)}.driving .credit{bottom:calc(112px + env(safe-area-inset-bottom))!important}.driving .toast{bottom:calc(146px + env(safe-area-inset-bottom))!important}
+.rescredit{padding:0 16px 10px;font-size:12px}
+.top{position:absolute;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:5;max-width:560px}
+.searchbar{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:28px;box-shadow:var(--shadow);padding:4px 6px 4px 16px}
+.searchbar input{flex:1;border:0;background:transparent;font-size:16px;height:44px;outline:none}
+.iconbtn{width:44px;height:44px;border:0;border-radius:22px;background:transparent;display:grid;place-items:center;color:var(--ink)}
+.iconbtn svg{width:22px;height:22px}
+.results{margin-top:8px;background:var(--panel);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.results button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:11px 16px;border-top:1px solid var(--line)}
+.results button:first-child{border-top:0}
+.results b{display:block;font-weight:600}.results small{color:var(--ink-2)}
+.fabs{position:absolute;right:12px;top:calc(72px + env(safe-area-inset-top));z-index:4;display:flex;flex-direction:column;gap:8px}
+.fab{width:46px;height:46px;border-radius:23px;border:0;background:var(--panel);box-shadow:var(--shadow);display:grid;place-items:center;color:var(--ink);font-size:22px;font-weight:600}
+.fab svg{width:22px;height:22px}
+.fab.on{background:var(--route);color:#fff}
+.layermenu{position:absolute;right:66px;top:calc(72px + env(safe-area-inset-top));z-index:6;background:var(--panel);border-radius:16px;box-shadow:var(--shadow);padding:8px 14px}
+.layermenu label{display:flex;gap:10px;align-items:center;min-height:40px}
+.layermenu input{width:20px;height:20px;accent-color:var(--route)}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:7;background:var(--panel);border-radius:22px 22px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;max-height:86dvh;height:46dvh;transition:height .22s ease;padding-bottom:env(safe-area-inset-bottom)}
+.sheet[data-size=min]{height:118px}.sheet[data-size=max]{height:86dvh}
+@media (min-width:900px){.sheet{left:16px;right:auto;width:420px;bottom:16px;border-radius:22px;max-height:calc(100dvh - 100px);height:calc(100dvh - 100px)}.sheet[data-size=min]{height:118px}.top{max-width:420px}.sheet~.credit,.sheet[data-size]~.credit{left:auto;right:12px;bottom:8px}}
+.handle{border:0;background:transparent;height:24px;display:grid;place-items:center;flex:none}
+.handle span{width:44px;height:5px;border-radius:3px;background:var(--line)}
+.tabs{display:flex;gap:4px;padding:0 10px 8px;flex:none}
+.tabs button{flex:1;border:0;background:transparent;height:44px;border-radius:12px;font-weight:600;color:var(--ink-2)}
+.tabs button[aria-selected=true]{background:var(--panel-2);color:var(--ink)}
+.pane{overflow-y:auto;padding:4px 16px 24px;flex:1;overscroll-behavior:contain}
+.pane[hidden]{display:none}
+h2{font-size:20px;line-height:1.15;margin:10px 0 8px;font-weight:800}
+h3{font-size:15px;margin:18px 0 6px;font-weight:700}
+p{margin:6px 0}
+.muted{color:var(--ink-2);font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--panel);font-weight:600;text-decoration:none}
+.btn.primary{background:var(--route);border-color:var(--route);color:#fff}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.small{min-height:36px;padding:0 12px;font-size:14px}
+.btn[disabled]{opacity:.45}
+.btn input[type=file]{display:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.stopfield{display:flex;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid var(--line)}
+.dot{width:12px;height:12px;border-radius:6px;flex:none}
+.stopfield .lbl{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stopfield .lbl.empty{color:var(--ink-2)}
+.summary{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:12px 0 4px}
+.summary .big{font-size:34px;font-weight:800;line-height:1}
+.summary .big small{font-size:16px;font-weight:600}
+.steps{list-style:none;margin:8px 0;padding:0}
+.steps li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.steps li svg{width:28px;height:28px;flex:none;color:var(--route)}
+.steps li span{flex:1}.steps li small{color:var(--ink-2);white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.tile{background:var(--panel-2);border-radius:14px;padding:10px 12px}
+.tile b{display:block;font-size:26px;line-height:1.1;font-weight:800}
+.tile span{font-size:13px;color:var(--ink-2)}
+.tile.hl b{color:var(--accent)}
+.list{display:flex;flex-direction:column}
+.item{padding:10px 0;border-bottom:1px solid var(--line)}
+.item .t{font-weight:600}
+.item .s{font-size:14px;color:var(--ink-2)}
+.item input[type=text]{border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;font-size:16px;background:var(--bg)}
+.bar{height:8px;border-radius:4px;background:var(--panel-2);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--route)}
+.speedrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.speedrow .v{font-weight:700;text-align:right}
+.speedrow .v.slow{color:var(--accent)}.speedrow .v.fast{color:var(--good)}
+.note{background:var(--panel-2);border-radius:14px;padding:10px 14px;font-size:14px;margin:10px 0}
+.note b{font-weight:700}
+.field{display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.field select,.field input,textarea{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--bg);font-size:16px}
+textarea{width:100%;min-height:80px;font-size:14px}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}
+.check input{width:22px;height:22px;accent-color:var(--route)}
+.navbanner{position:absolute;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:8;background:#14532d;color:#fff;border-radius:20px;padding:12px 16px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);max-width:560px}
+.navbanner svg{width:54px;height:54px;flex:none}
+.navbanner b{display:block;font-size:30px;line-height:1;font-weight:800}
+.navbanner span{display:block;font-size:19px;font-weight:600;line-height:1.2;margin-top:4px}
+.navbanner .then{font-size:14px;opacity:.85;margin-top:4px}
+.navbar{position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--panel);border-radius:22px 22px 0 0;box-shadow:var(--shadow);padding:10px 16px calc(12px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.navbar .btn{flex:1 1 auto;min-height:44px}
+.navbar .eta{flex:1 0 100%;display:flex;align-items:baseline;justify-content:space-between;gap:12px;white-space:nowrap}
+.navbar .eta b{font-size:26px;font-weight:800;display:block;line-height:1.1;color:var(--good)}
+.navbar .eta span{color:var(--ink-2);font-size:15px}
+.recdot{display:inline-block;width:10px;height:10px;border-radius:5px;background:#d92d20;margin-right:6px;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.sheet{transition:none}.recdot{animation:none}}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(48dvh + 10px);z-index:9;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:16px;font-size:14px;width:max-content;max-width:min(92vw,520px);box-shadow:var(--shadow);text-align:center}
+.toast[hidden]{display:none}
+.tapcard{background:var(--panel-2);border-radius:16px;padding:10px 14px;margin:6px 0 10px}
+.tapcard .t{font-weight:700}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin:6px 0}
+.legend i{display:inline-block;width:22px;height:5px;border-radius:3px;vertical-align:middle;margin-right:5px}
+details summary{cursor:pointer;font-weight:600;min-height:40px;display:flex;align-items:center}
+.report{border-left:4px solid var(--accent);padding:6px 0 6px 12px;margin:10px 0}
+.report li{margin:2px 0}
+ol.howto{padding-left:20px;margin:6px 0}ol.howto li{margin:4px 0}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="pictures" aria-hidden="true" hidden></div>
+  <canvas id="map" aria-label="Road map"></canvas>
+
+  <header class="top" id="top">
+    <div class="searchbar">
+      <input id="q" type="search" placeholder="Search a street, place or Main & Elm" autocomplete="off" aria-label="Search">
+      <button class="iconbtn" id="qclear" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="results" id="results" hidden></div>
+  </header>
+
+  <div class="gpschip" id="gpsChip" role="status" hidden></div>
+  <div class="fabs" id="fabs">
+    <button class="fab" id="zin" aria-label="Zoom in">+</button>
+    <button class="fab" id="zout" aria-label="Zoom out">&minus;</button>
+    <button class="fab" id="recenter" aria-label="Show my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button class="fab" id="layersBtn" aria-label="Map layers" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
+  </div>
+  <div class="layermenu" id="layermenu" hidden>
+    <label class="web-only"><input type="checkbox" id="lyPictures" checked> Real map pictures</label>
+    <label><input type="checkbox" id="lyLearned" checked> New and corrected roads</label>
+    <label><input type="checkbox" id="lySpeeds"> Learned speeds (red slow, green fast)</label>
+    <label><input type="checkbox" id="lyTraces" checked> Selected trip</label>
+  </div>
+
+  <section class="navbanner" id="navbanner" hidden aria-live="polite">
+    <svg id="navIcon" viewBox="0 0 48 48"></svg>
+    <div><b id="navDist"></b><span id="navText"></span><div class="then" id="navThen"></div></div>
+  </section>
+  <section class="navbar" id="navbar" hidden>
+    <div class="eta"><b id="navEta"></b><span id="navLeft"></span></div>
+    <button class="btn small" id="navVoice" aria-pressed="false">Voice off</button>
+    <button class="btn small" id="navRec" hidden></button>
+    <button class="btn accent" id="navEnd">End</button>
+  </section>
+
+  <section class="sheet" id="sheet" data-size="mid">
+    <button class="handle" id="handle" aria-label="Resize panel"><span></span></button>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tab-go" aria-selected="true" aria-controls="pane-go">Go</button>
+      <button role="tab" id="tab-trips" aria-selected="false" aria-controls="pane-trips">Trips</button>
+      <button role="tab" id="tab-learned" aria-selected="false" aria-controls="pane-learned">Learned</button>
+      <button role="tab" id="tab-map" aria-selected="false" aria-controls="pane-map">Map</button>
+    </nav>
+
+    <div class="pane" id="pane-go" role="tabpanel">
+      <div class="tapcard" id="welcome" hidden>
+        <div class="t">See where you are</div>
+        <p class="muted">Your phone will ask to share your location with this page. Your position is used on this phone only. The map pictures and streets for the area come from outside services, listed on the Map tab.</p>
+        <div class="row"><button class="btn primary" id="locateBtn">Show my location</button></div>
+      </div>
+      <div class="tapcard" id="areaCard" hidden>
+        <div class="t">No streets loaded here yet</div>
+        <p class="muted">Load them once and routes work here, even with no signal.</p>
+        <div class="row"><button class="btn small primary" id="areaLoad">Load streets around me</button></div>
+        <p class="muted" id="areaStatus" role="status"></p>
+      </div>
+      <div class="tapcard" id="tapcard" hidden>
+        <div class="t" id="tapName"></div><div class="muted" id="tapSub"></div>
+        <div class="row">
+          <button class="btn small primary" id="tapTo">Go here</button>
+          <button class="btn small" id="tapFrom">Start here</button>
+          <button class="btn small" id="tapStop">Add stop</button>
+          <button class="btn small" id="tapSave">Save place</button>
+        </div>
+      </div>
+      <div id="planner">
+        <div class="stopfield"><span class="dot" style="background:#1f9d55"></span><span class="lbl empty" id="fromLbl">Start: tap the map or search</span><button class="btn small" id="fromGps">Use GPS</button></div>
+        <div id="stopList"></div>
+        <div class="stopfield"><span class="dot" style="background:#d92d20"></span><span class="lbl empty" id="toLbl">Destination: tap the map or search</span><button class="btn small" id="swap" aria-label="Swap start and destination">Swap</button></div>
+        <div class="field"><label for="depart" class="muted">Leave at (learned speeds depend on the time of day)</label><input type="datetime-local" id="depart"></div>
+      </div>
+      <div id="routeOut"></div>
+      <div class="row" id="startRow" hidden>
+        <button class="btn primary" id="startLive">Start with GPS</button>
+        <button class="btn" id="startSim">Drive it (simulated)</button>
+        <button class="btn small" id="clearRoute">Clear</button>
+      </div>
+      <ul class="steps" id="steps"></ul>
+      <div id="savedBox"></div>
+    </div>
+
+    <div class="pane" id="pane-trips" role="tabpanel" hidden>
+      <h2>Teach the map with your drives</h2>
+      <p class="muted">Each trip makes routes and arrival times better: real speeds by time of day, true road shapes, and roads the map is missing.</p>
+      <div class="row">
+        <button class="btn primary" id="recBtn">Record a trip</button>
+        <label class="btn">Import GPS files<input type="file" id="gpxFile" multiple accept=".gpx,.csv,.geojson,.json,.txt,application/gpx+xml"></label>
+      </div>
+      <div class="row"><button class="btn accent" id="sampleTrips">Learn from 12 sample trips</button></div>
+      <div class="note web-only"><b>Keep the screen on while recording.</b> The app holds it on for you. If you turn it off or switch to another app, the phone pauses GPS for this page until you come back.</div>
+      <p class="muted" id="recStatus"></p>
+      <div id="learnReport"></div>
+      <h3>Your trips</h3>
+      <div class="list" id="tripList"></div>
+      <div class="row"><button class="btn small" id="relearn">Relearn from all trips</button></div>
+      <details><summary>Record with the screen off (use a GPS logger app)</summary>
+        <ol class="howto">
+          <li>Install a free GPS logger app, such as GPSLogger for Android (open source).</li>
+          <li>Set it to log every 1 second with GPS only, and to save GPX files.</li>
+          <li>Start it before a drive and stop it after.</li>
+          <li>Here, tap Import GPS files and pick the .gpx files. CSV files with lat, lon and time columns work too.</li>
+        </ol>
+      </details>
+    </div>
+
+    <div class="pane" id="pane-learned" role="tabpanel" hidden>
+      <h2 id="learnedTitle">What the map has learned</h2>
+      <div class="tiles" id="tiles"></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>New road</span><span><i style="background:var(--trace);height:2px"></i>Old map line</span><span><i style="background:var(--accent);height:2px"></i>Possible road</span></div>
+      <h3>New roads</h3>
+      <div class="list" id="roadList"></div>
+      <h3>Real speeds</h3>
+      <div class="field"><label for="speedBand" class="muted">Time of day</label><select id="speedBand"></select></div>
+      <div id="speedList"></div>
+      <h3>Corrected road shapes</h3>
+      <div class="list" id="shapeList"></div>
+      <h3>Settings</h3>
+      <div class="field"><label for="minSupport">Trips needed before a new road is added</label><select id="minSupport"><option value="1">1 trip (fast, may add GPS mistakes)</option><option value="2">2 trips</option><option value="3">3 trips (careful)</option></select></div>
+      <div class="field"><label for="units">Units</label><select id="units"><option value="mi">Miles and feet</option><option value="km">Kilometres and metres</option></select></div>
+      <h3>Back up and move</h3>
+      <p class="muted" id="cloudStatus"></p>
+      <div class="row"><button class="btn small" id="exportBtn">Save backup file</button><button class="btn small" id="copyBtn">Copy backup</button><label class="btn small">Load backup file<input type="file" id="importFile" accept=".json,application/json"></label></div>
+      <textarea id="importText" placeholder="Or paste a backup here"></textarea>
+      <div class="row"><button class="btn small" id="importBtn">Load pasted backup</button><button class="btn small" id="resetBtn">Forget everything learned</button></div>
+    </div>
+
+    <div class="pane" id="pane-map" role="tabpanel" hidden>
+      <h2 id="mapName">Map</h2>
+      <p class="muted" id="mapInfo"></p>
+      <div class="note web-only" id="updateNote" hidden>A newer version of this app is ready.<div class="row"><button class="btn small" id="updateBtn">Update now</button></div></div>
+      <div class="web-only">
+        <h3>Load real streets</h3>
+        <div class="field"><label for="areaSize">How far in each direction</label><select id="areaSize"><option value="3200">2 miles (quick)</option><option value="6400">4 miles</option><option value="9600">6 miles (slowest)</option></select></div>
+        <div class="row"><button class="btn primary" id="loadHere">Around me</button><button class="btn" id="loadView">Around the middle of the map</button></div>
+        <p class="muted" id="loadStatus" role="status"></p>
+        <p class="muted">Each area joins the ones you already have and stays on this phone.</p>
+      </div>
+      <h3>Use a map file</h3>
+      <div class="row"><label class="btn primary">Import an OpenStreetMap file<input type="file" id="osmFile" accept=".osm,.xml,.geojson,.json"></label><button class="btn" id="useSample">Use the sample town</button></div>
+      <p class="muted" id="osmStatus"></p>
+      <details><summary>How to get a map file (free)</summary>
+        <ol class="howto">
+          <li>On your phone or computer, open <a href="https://www.openstreetmap.org/export" target="_blank" rel="noopener">openstreetmap.org/export</a>.</li>
+          <li>Zoom to the area you drive, tap Manually select a different area if you want a smaller box, then tap Export.</li>
+          <li>It saves a file called map.osm (the site limits one export to about 50,000 points, roughly a few square miles of town).</li>
+          <li>Come back here and tap Import an OpenStreetMap file.</li>
+        </ol>
+        <p class="muted">For a bigger area, overpass-turbo.eu can export roads as GeoJSON, which this app also reads.</p>
+      </details>
+      <div class="web-only">
+        <h3>What leaves this phone</h3>
+        <div class="note"><b>Your trips never do.</b> GPS points, saved places and everything learned stay in this browser.</div>
+        <div class="note"><b>Map pictures</b> come from OpenFreeMap. It sees which part of the map is on your screen, so roughly where you are. Turn them off in the layers menu.</div>
+        <div class="note"><b>Streets</b> come from Private.coffee's OpenStreetMap server. It sees the edges of the area you load, only when you tap to load.</div>
+        <div class="note"><b>Address search</b> goes to OpenStreetMap only when you tap Search all addresses online. It sees the words you typed and roughly which town the map is on.</div>
+      </div>
+      <h3>Limits to know about</h3>
+      <div class="note web-only"><b>Check turns yourself.</b> Routes follow one-way streets but do not know about no-left-turn signs or closures. Obey the road, not the app.</div>
+      <div class="note claude-only"><b>Live GPS is blocked inside Claude.</b> Pages here are not allowed to use your location, so Record and Start with GPS only work if this app is hosted on its own web address. Until then, record drives with a GPS logger app and import them.</div>
+      <div class="note claude-only"><b>No map pictures or online search.</b> Claude pages cannot reach map servers, so the map is drawn from the file you import, and search covers its streets and places, not every address.</div>
+      <div class="note"><b>It learns from one driver.</b> Speeds, shapes and new roads come only from your own trips. There is no live traffic from other people.</div>
+      <div class="note"><b>Phone GPS is off by 3 to 10 metres per fix.</b> The app averages many fixes, so a road needs a couple of trips before its shape or a new road is trusted.</div>
+    </div>
+  </section>
+  <div class="credit" id="credit" hidden></div>
+  <div class="toast" id="toast" hidden role="status"></div>
+</div>
+<script type="module" src="./src/app/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+/**
+ * The real map picture under the road drawing, from a free tile service, drawn by MapLibre. It only
+ * follows the camera it is given. When tiles stop arriving (no signal) it reports itself hidden,
+ * and the map view draws the roads stored on the phone instead.
+ */
+export class PictureLayer {
+  constructor(container, { styles, onChange }) {
+    this.container = container;
+    this.styles = styles;
+    this.onChange = onChange;
+    this.wanted = false;
+    this.ready = false;
+    this.failing = false;
+    this.darkQuery = matchMedia('(prefers-color-scheme: dark)');
+    this.darkQuery.addEventListener('change', () => this.restyle());
+    window.addEventListener('online', () => this.retry());
+  }
+
+  get visible() { return this.wanted && this.ready && !this.failing; }
+  get styleUrl() { return this.darkQuery.matches ? this.styles.dark : this.styles.light; }
+
+  async show(on) {
+    this.wanted = on;
+    this.container.hidden = !on;
+    if (on && !this.map) await (this.loading ??= this.create().catch(() => { this.loading = null; }));
+    if (on) this.map?.resize();
+    this.onChange();
+  }
+
+  async create() {
+    const base = new URL('../../vendor/maplibre/', import.meta.url);
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${base}maplibre-gl.css` }));
+    const gl = await import(`${base}maplibre-gl.mjs`);
+    gl.setWorkerUrl(`${base}maplibre-gl-worker.mjs`);
+    const map = new gl.Map({
+      container: this.container, style: this.styleUrl, interactive: false, attributionControl: false,
+      center: [0, 0], zoom: 1, fadeDuration: 0, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+    });
+    map.on('style.load', () => { this.ready = true; this.apply(); this.onChange(); });
+    map.on('error', (e) => { if (e.error?.status !== 404) this.fail(); });
+    map.on('data', (e) => { if (e.tile && e.tile.state === 'loaded') this.recover(); });
+    this.map = map;
+  }
+
+  restyle() { if (this.map) { this.ready = false; this.map.setStyle(this.styleUrl); } }
+
+  fail() {
+    this.failedAt = Date.now();
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.retry(), 15000);
+    if (!this.failing) { this.failing = true; this.onChange(); }
+  }
+  retry() {
+    if (!this.map || !this.failing) return;
+    if (!this.ready) { this.map.setStyle(this.styleUrl); return; }
+    for (const id of Object.keys(this.map.getStyle()?.sources || {})) this.map.refreshTiles(id);
+  }
+  /** Tiles are arriving again. Wait a moment after a failure so the map does not flicker between the two. */
+  recover() { if (this.failing && Date.now() - this.failedAt > 3000) { this.failing = false; clearTimeout(this.timer); this.onChange(); } }
+
+  /** Follow the road drawing. `pxPerMetre` is on screen; `rotation` is in radians, heading up. */
+  setCamera({ lat, lon, pxPerMetre, rotation }) {
+    const zoom = Math.log2((40075016.686 * Math.cos((lat * Math.PI) / 180) * pxPerMetre) / 512);
+    this.camera = { center: [lon, lat], zoom, bearing: (rotation * 180) / Math.PI };
+    this.apply();
+  }
+  apply() {
+    if (!this.visible || !this.camera) return;
+    this.map.jumpTo(this.camera);
+    this.map.redraw(); // same frame as the roads drawn on top
+  }
+}
