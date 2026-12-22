@@ -11,6 +11,7 @@ export class PictureLayer {
     this.wanted = false;
     this.ready = false;
     this.failing = false;
+    this.problem = ''; // why there is no picture, in words for the screen
     this.darkQuery = matchMedia('(prefers-color-scheme: dark)');
     this.darkQuery.addEventListener('change', () => this.restyle());
     window.addEventListener('online', () => this.retry());
@@ -22,12 +23,17 @@ export class PictureLayer {
   async show(on) {
     this.wanted = on;
     this.container.hidden = !on;
-    if (on && !this.map) await (this.loading ??= this.create().catch(() => { this.loading = null; }));
+    if (on && !this.map) await (this.loading ??= this.create().catch((e) => { console.warn('map pictures', e); this.problem ||= 'Map pictures could not start here, so roads are drawn from the ones on this phone.'; this.loading = null; }));
     if (on) this.map?.resize();
     this.onChange();
   }
 
+  static supported() {
+    try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+  }
+
   async create() {
+    if (!PictureLayer.supported()) { this.problem = 'This browser cannot draw map pictures (it needs WebGL 2), so roads are drawn from the ones on this phone.'; throw new Error('no WebGL 2'); }
     const base = new URL('../../vendor/maplibre/', import.meta.url);
     document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${base}maplibre-gl.css` }));
     const gl = await import(`${base}maplibre-gl.mjs`);
@@ -37,7 +43,7 @@ export class PictureLayer {
       center: [0, 0], zoom: 1, fadeDuration: 0, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
     });
     map.on('style.load', () => { this.ready = true; this.apply(); this.onChange(); });
-    map.on('error', (e) => { if (e.error?.status !== 404) this.fail(); });
+    map.on('error', (e) => { console.warn('map pictures', e.error?.message); if (e.error?.status !== 404 && (e.tile || e.sourceId || !this.ready)) this.fail(); }); // a missing icon or letter is no reason to hide the map
     map.on('data', (e) => { if (e.tile && e.tile.state === 'loaded') this.recover(); });
     this.map = map;
   }
@@ -48,7 +54,7 @@ export class PictureLayer {
     this.failedAt = Date.now();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.retry(), 15000);
-    if (!this.failing) { this.failing = true; this.onChange(); }
+    if (!this.failing) { this.failing = true; this.problem = 'Map pictures are not arriving right now, so roads are drawn from the ones on this phone.'; this.onChange(); }
   }
   retry() {
     if (!this.map || !this.failing) return;
@@ -56,7 +62,7 @@ export class PictureLayer {
     for (const id of Object.keys(this.map.getStyle()?.sources || {})) this.map.refreshTiles(id);
   }
   /** Tiles are arriving again. Wait a moment after a failure so the map does not flicker between the two. */
-  recover() { if (this.failing && Date.now() - this.failedAt > 3000) { this.failing = false; clearTimeout(this.timer); this.onChange(); } }
+  recover() { if (this.failing && Date.now() - this.failedAt > 3000) { this.failing = false; this.problem = ''; clearTimeout(this.timer); this.onChange(); } }
 
   /** Follow the road drawing. `pxPerMetre` is on screen; `rotation` is in radians, heading up. */
   setCamera({ lat, lon, pxPerMetre, rotation }) {

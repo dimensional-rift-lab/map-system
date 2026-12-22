@@ -187,7 +187,7 @@ export class MapView {
     const vb = this.viewBox();
     const seen = new Set(), edges = [];
     this.graph.index.query(vb.x0, vb.y0, vb.x1, vb.y1, (id) => { if (!seen.has(id)) { seen.add(id); const e = this.graph.edges.get(id); if (e) edges.push(e); } });
-    const minRank = this.scale < 0.03 ? 4 : this.scale < 0.08 ? 3 : this.scale < 0.15 ? 2 : 0;
+    const minRank = this.scale < 0.012 ? 4 : this.scale < 0.025 ? 3 : this.scale < 0.05 ? 2 : 0;
     const reshaped = (e) => e.source === 'base' && e.pts !== e.basePts;
     const special = (e) => (this.layers.learned && (e.source === 'learned' || reshaped(e))) || (this.layers.speeds && this.learner?.speeds.obs.has(e.id));
     const vis = edges.filter((e) => (onPicture ? special(e) : (ROAD_CLASSES[e.cls]?.rank ?? 2) >= minRank || e.source === 'learned'));

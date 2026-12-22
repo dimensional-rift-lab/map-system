@@ -69,7 +69,7 @@ class App {
   }
 
   startPictures() {
-    this.pictures = new PictureLayer($('pictures'), { styles: SERVICES.pictures.styles, onChange: () => { this.credit.render(); this.view.redraw(); } });
+    this.pictures = new PictureLayer($('pictures'), { styles: SERVICES.pictures.styles, onChange: () => { this.credit.render(); this.mapPanel.renderPictures(); this.view.redraw(); } });
     this.view.pictures = this.pictures;
     this.updatePictures();
   }
@@ -165,6 +165,7 @@ class App {
       for (const { name, at } of pinned) { const [x, y] = world.graph.projection.toXY(...at); world.saved.push({ name, x, y }); }
       if (world.trips.length) world.relearn(); // the streets underneath have grown since these were learned
       this.setWorld(world, { keepPlan: wasReal, keepView: wasReal });
+      if (!wasReal) { const b = world.graph.bounds(); this.view.centerOn((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0.15); }
     }
     this.go.route();
     await this.deliverInbox();

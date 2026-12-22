@@ -22,6 +22,13 @@ export class MapPanel {
     $('useSample').hidden = !!g.meta.sample;
   }
 
+  /** Say why there is no map picture, when there should be one. */
+  renderPictures() {
+    const p = this.app.pictures, text = p?.wanted ? p.problem : '';
+    $('picturesNote').textContent = text;
+    $('picturesNote').hidden = !text;
+  }
+
   async importOsm(file) {
     $('osmStatus').textContent = `Reading ${file.name} (${(file.size / 1e6).toFixed(1)} MB)...`;
     await new Promise((r) => setTimeout(r, 30));
