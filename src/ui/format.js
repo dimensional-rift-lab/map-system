@@ -3,9 +3,15 @@ import { prefs } from '../store/storage.js';
 
 export const imperial = () => prefs.get('units', 'mi') === 'mi';
 export const dist = (m) => fd(m, imperial());
-export const speed = (ms) => (imperial() ? `${Math.round(ms * 2.23694)} mph` : `${Math.round(ms * 3.6)} km/h`);
+export const speedParts = (ms) => (imperial() ? [Math.round(ms * 2.23694), 'mph'] : [Math.round(ms * 3.6), 'km/h']);
+export const speed = (ms) => speedParts(ms).join(' ');
 export const time = fmtTime;
 export const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** Minutes and seconds on a clock face: 4:07, 1:12:30. */
+export const span = (ms) => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = (n) => String(n).padStart(2, '0'); return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`; };
+/** "Tue, Dec 22, 2:53 PM" */
+export const when = (d) => `${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock(d)}`;
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const $ = (id) => document.getElementById(id);
 

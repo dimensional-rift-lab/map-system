@@ -1,6 +1,8 @@
 import { Trace } from '../learn/trace.js';
+import { metresBetween } from '../core/geo.js';
 
 const SAVE_EVERY = 10000; // ms
+const REAL_MOVE = 10; // metres; less than this can be GPS wobble while standing still
 
 /**
  * Collects live GPS fixes into a trip. Simulated and replayed fixes are never recorded. The
@@ -16,13 +18,22 @@ export class TripRecorder {
   }
   get recording() { return !!this.fixes; }
 
-  start() { this.fixes = []; this.savedAt = Date.now(); this.bus.emit('rec:start', {}); }
+  start() { this.fixes = []; this.metres = 0; this.anchor = null; this.startedAt = this.savedAt = Date.now(); this.bus.emit('rec:start', {}); }
 
   add(f) {
     if (!this.fixes || f.sim || f.srcT) return;
     this.fixes.push({ lat: f.lat, lon: f.lon, t: f.t, acc: f.acc ? Math.round(f.acc) : undefined, seg: f.seg });
-    this.bus.emit('rec:fix', { count: this.fixes.length });
+    this.measure(f);
+    this.bus.emit('rec:fix', { count: this.fixes.length, metres: this.metres, speed: f.speed });
     if (Date.now() - this.savedAt > SAVE_EVERY) this.save();
+  }
+
+  /** Distance so far, not counting the jump across a break in the signal. */
+  measure(f) {
+    const d = this.anchor && this.anchor.seg === f.seg ? metresBetween(this.anchor, f) : 0;
+    if (this.anchor && this.anchor.seg === f.seg && d < Math.max(REAL_MOVE, f.acc || 0)) return;
+    this.metres += d;
+    this.anchor = f;
   }
 
   /** The finished trip, or null if too short. The draft stays until `forget`, once the trip is safe. */

@@ -1,4 +1,5 @@
 import { ROAD_CLASSES } from '../map/graph.js';
+import { cumulative, slice } from '../core/geo.js';
 
 const ROAD_W = { highway: 18, ramp: 10, arterial: 14, collector: 12, local: 9, service: 6 };
 
@@ -21,6 +22,7 @@ export class MapView {
     this.ctx = canvas.getContext('2d');
     this.bus = bus;
     this.cx = 0; this.cy = 0; this.scale = 0.3; this.rot = 0;
+    this.covered = 0; // px at the bottom hidden by the panel; the centre is the middle of what is left
     this.layers = { speeds: false, learned: true, traces: true };
     this.overlay = { route: null, pins: [], pos: null, trace: null, along: 0, candidates: [] };
     this.follow = false;
@@ -37,7 +39,16 @@ export class MapView {
   setWorld(graph, learner) { this.graph = graph; this.learner = learner; this.fit(); }
 
   /** Keep a moving position in view: 'nav' turns the map to the heading, 'locate' keeps north up. */
-  startFollow(mode, scale) { this.follow = mode; this.rot = mode === 'nav' ? this.rot : 0; if (scale) this.scale = scale; this.bus.emit('map:follow', true); this.dirty = true; }
+  startFollow(mode, scale) {
+    this.follow = mode;
+    this.ownZoom = false;
+    if (mode !== 'nav') this.rot = 0;
+    if (scale) this.scale = scale;
+    const p = this.overlay.pos;
+    if (p) { this.cx = p.x; this.cy = p.y; }
+    this.bus.emit('map:follow', true);
+    this.dirty = true;
+  }
   stopFollow() { if (!this.follow) return; this.follow = false; this.bus.emit('map:follow', false); this.dirty = true; }
   redraw() { this.dirty = true; }
 
@@ -50,15 +61,28 @@ export class MapView {
     this.dirty = true;
   }
 
-  fit(b) {
+  /** Show a box as large as fits in the part of the map that is not covered. */
+  fit(b, { most = 8 } = {}) {
     b = b || this.graph.bounds();
     if (!Number.isFinite(b.x0)) return;
-    const pad = 18;
+    const side = Math.min(64, this.w * 0.14), room = Math.max(120, this.h - this.covered); // clear of the map buttons and pins
     this.cx = (b.x0 + b.x1) / 2; this.cy = (b.y0 + b.y1) / 2;
-    const s = Math.min((this.w - pad * 2) / Math.max(50, b.x1 - b.x0), (this.h * 0.62 - pad) / Math.max(50, b.y1 - b.y0));
-    this.scale = Math.max(0.005, Math.min(8, s));
-    this.cy -= (this.h * 0.12) / this.scale; // leave room for the bottom panel
+    const s = Math.min((this.w - side * 2) / Math.max(50, b.x1 - b.x0), (room - Math.min(130, room * 0.34)) / Math.max(50, b.y1 - b.y0));
+    this.scale = Math.max(0.005, Math.min(most, s));
     this.rot = 0;
+    this.dirty = true;
+  }
+
+  /** The panel hides this many px at the bottom. */
+  setCovered(px) { const v = Math.min(px, this.h * 0.75); if (v === this.covered) return; this.covered = v; this.dirty = true; }
+
+  /** Move only as far as needed to bring a spot out from under the edges, the buttons or the panel. */
+  reveal(x, y) {
+    const [sx, sy] = this.toScreen(x, y), low = this.h - this.covered;
+    const dx = sx < 40 ? sx - 40 : sx > this.w - 80 ? sx - this.w + 80 : 0, dy = sy < 90 ? sy - 90 : sy > low - 60 ? sy - low + 60 : 0;
+    if (!dx && !dy) return;
+    this.stopFollow();
+    [this.cx, this.cy] = this.toWorld(this.w / 2 + dx, this.anchorY() + dy);
     this.dirty = true;
   }
 
@@ -74,14 +98,18 @@ export class MapView {
     const c = Math.cos(-this.rot), s = Math.sin(-this.rot);
     return [this.cx + (dx * c - dy * s) / this.scale, this.cy + (dx * s + dy * c) / this.scale];
   }
-  anchorY() { return this.follow === 'nav' ? this.h * 0.68 : this.h / 2; }
+  anchorY() { return (this.h - this.covered) * (this.driving ? 0.74 : 0.5); }
+  /** The driving view sits low on the screen, to show more road ahead, and stays so when dragged. */
+  get driving() { return !!this.overlay.pos?.driving; }
 
   viewBox() {
     const corners = [[0, 0], [this.w, 0], [0, this.h], [this.w, this.h]].map(([x, y]) => this.toWorld(x, y));
     return { x0: Math.min(...corners.map((c) => c[0])), y0: Math.min(...corners.map((c) => c[1])), x1: Math.max(...corners.map((c) => c[0])), y1: Math.max(...corners.map((c) => c[1])) };
   }
 
+  zoomBy(f) { this.zoomAt(this.w / 2, this.anchorY(), f); }
   zoomAt(sx, sy, f) {
+    this.ownZoom = true;
     const [wx, wy] = this.toWorld(sx, sy);
     this.scale = Math.max(0.005, Math.min(12, this.scale * f));
     const [nx, ny] = this.toWorld(sx, sy);
@@ -91,6 +119,11 @@ export class MapView {
 
   bindInput() {
     const c = this.canvas;
+    c.addEventListener('keydown', (e) => {
+      const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (move) { this.stopFollow(); [this.cx, this.cy] = this.toWorld(this.w / 2 + move[0] * 90, this.anchorY() + move[1] * 90); this.dirty = true; } else if (e.key === '+' || e.key === '=') this.zoomBy(1.5); else if (e.key === '-') this.zoomBy(1 / 1.5); else return;
+      e.preventDefault();
+    });
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY, x0: e.offsetX, y0: e.offsetY, t0: performance.now() });
@@ -137,9 +170,11 @@ export class MapView {
   }
 
   /** Keep the car in view, heading up, while navigating. */
-  followPos(pos, heading) {
+  followPos(pos, heading, speed) {
     if (!this.follow) return;
     this.cx = pos[0]; this.cy = pos[1];
+    // The faster the drive, the more road ahead is worth seeing, unless the driver chose a zoom.
+    if (this.follow === 'nav' && !this.ownZoom && speed != null) this.scale += ((speed > 24 ? 0.7 : speed > 15 ? 1 : 1.5) - this.scale) * 0.12;
     if (this.follow === 'nav' && heading != null && Number.isFinite(heading)) {
       const target = (heading * Math.PI) / 180;
       let d = target - this.rot;
@@ -154,8 +189,8 @@ export class MapView {
       this._cTheme = document.documentElement.dataset.theme + matchMedia('(prefers-color-scheme: dark)').matches;
       this._c = {
         ground: css('--map-ground'), casing: css('--map-casing'), local: css('--map-local'), arterial: css('--map-arterial'),
-        highway: css('--map-highway'), label: css('--map-label'), halo: css('--map-ground'), learned: css('--accent'), route: css('--route'),
-        trace: css('--trace'), block: css('--map-block'), place: css('--ink-2'),
+        highway: css('--map-highway'), label: css('--map-label'), halo: css('--map-ground'), learned: css('--learned'), route: css('--route'),
+        trace: css('--trace'), place: css('--ink-2'), panel: css('--panel'),
       };
     }
     return this._c;
@@ -183,7 +218,8 @@ export class MapView {
     // With a real map picture underneath, only what the app knows better is drawn on top.
     this.movePictures();
     const onPicture = !!this.pictures?.visible;
-    if (!onPicture) { ctx.fillStyle = C.ground; ctx.fillRect(0, 0, this.w, this.h); }
+    // Over a picture the frame can end up empty, and Chrome may then keep showing the last one: one invisible dot prevents that.
+    if (onPicture) { ctx.fillStyle = 'rgba(0,0,0,.01)'; ctx.fillRect(0, 0, 1, 1); } else { ctx.fillStyle = C.ground; ctx.fillRect(0, 0, this.w, this.h); }
     const vb = this.viewBox();
     const seen = new Set(), edges = [];
     this.graph.index.query(vb.x0, vb.y0, vb.x1, vb.y1, (id) => { if (!seen.has(id)) { seen.add(id); const e = this.graph.edges.get(id); if (e) edges.push(e); } });
@@ -226,13 +262,32 @@ export class MapView {
     // route
     const r = this.overlay.route;
     if (r) {
-      this.path(ctx, r.pts); ctx.strokeStyle = C.casing; ctx.lineWidth = 11; ctx.stroke();
-      this.path(ctx, r.pts); ctx.strokeStyle = C.route; ctx.lineWidth = 7; ctx.stroke();
+      const wide = this.driving ? 12 : 8, ahead = this.overlay.along > 1 ? this.rest(r, this.overlay.along) : r.pts;
+      if (ahead !== r.pts) { this.path(ctx, r.pts); ctx.strokeStyle = C.trace; ctx.globalAlpha = 0.5; ctx.lineWidth = wide; ctx.stroke(); ctx.globalAlpha = 1; }
+      this.path(ctx, ahead); ctx.strokeStyle = '#fff'; ctx.lineWidth = wide + 4; ctx.stroke();
+      this.path(ctx, ahead); ctx.strokeStyle = C.route; ctx.lineWidth = wide; ctx.stroke();
     }
-    this.drawLabels(ctx, onPicture ? vis.filter((e) => e.source === 'learned') : vis, C);
-    if (!onPicture) this.drawPlaces(ctx, vb, C);
+    const taken = onPicture ? [] : this.drawPlaces(ctx, vb, C);
+    this.drawLabels(ctx, onPicture ? vis.filter((e) => e.source === 'learned') : vis, C, taken);
     for (const p of this.overlay.pins) this.drawPin(ctx, p, C);
     if (this.overlay.pos) this.drawPos(ctx, this.overlay.pos, C);
+    this.announceView();
+  }
+
+  /** The part of a route still ahead. */
+  rest(r, along) {
+    if (this._cum?.pts !== r.pts) this._cum = { pts: r.pts, at: cumulative(r.pts) };
+    const { at } = this._cum;
+    return slice(r.pts, Math.min(along, at[at.length - 1] - 0.5), at[at.length - 1], at);
+  }
+
+  /** Tell the rest of the app that a different part of the map is showing, once it settles. */
+  announceView() {
+    const key = `${Math.round(this.cx / 20)},${Math.round(this.cy / 20)},${this.scale.toFixed(3)}`;
+    if (key === this.viewKey) return;
+    this.viewKey = key;
+    clearTimeout(this.viewTimer);
+    this.viewTimer = setTimeout(() => this.bus.emit('map:view'), 150);
   }
 
   movePictures() {
@@ -241,10 +296,11 @@ export class MapView {
     this.pictures.setCamera({ lat, lon, pxPerMetre: this.scale, rotation: this.rot });
   }
 
-  drawLabels(ctx, edges, C) {
+  /** Street names, each spaced well apart from its own repeats and clear of what is `taken` ({x0, y0, x1, y1}). */
+  drawLabels(ctx, edges, C, taken) {
     if (this.scale < 0.12) return;
-    const taken = new Set();
-    ctx.font = '600 12px Figtree, system-ui, sans-serif';
+    const drawn = [];
+    ctx.font = `650 ${this.driving ? 16 : 13}px Figtree, system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const named = edges.filter((e) => e.name && e.len * this.scale > 70).sort((a, b) => (ROAD_CLASSES[b.cls]?.rank ?? 0) - (ROAD_CLASSES[a.cls]?.rank ?? 0));
     for (const e of named) {
@@ -255,47 +311,65 @@ export class MapView {
       const [ax, ay] = this.toScreen(a[0], a[1]), [bx, by] = this.toScreen(b[0], b[1]);
       const mx = e.pts.length === 2 ? (ax + bx) / 2 : bx, my = e.pts.length === 2 ? (ay + by) / 2 : by;
       if (mx < 0 || my < 0 || mx > this.w || my > this.h) continue;
-      const k = `${Math.round(mx / 90)},${Math.round(my / 40)}`;
-      if (taken.has(k)) continue;
-      taken.add(k);
+      if (drawn.some((d) => Math.hypot(d.x - mx, d.y - my) < (d.name === e.name ? 230 : 34))) continue;
       let ang = Math.atan2(by - ay, bx - ax);
       if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+      const hx = Math.abs(Math.cos(ang)) * w * 0.5 + 9, hy = Math.abs(Math.sin(ang)) * w * 0.5 + 9;
+      if (taken.some((t) => mx + hx > t.x0 && mx - hx < t.x1 && my + hy > t.y0 && my - hy < t.y1)) continue;
+      drawn.push({ name: e.name, x: mx, y: my });
       ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
-      ctx.lineWidth = 3.5; ctx.strokeStyle = C.halo; ctx.strokeText(e.name, 0, 0);
-      ctx.fillStyle = e.source === 'learned' ? C.learned : C.label; ctx.fillText(e.name, 0, 0);
+      ctx.lineWidth = e.source === 'learned' ? 6 : 4; ctx.strokeStyle = C.halo; ctx.strokeText(e.name, 0, 0);
+      ctx.fillStyle = C.label; ctx.fillText(e.name, 0, 0);
       ctx.restore();
     }
   }
 
+  /** Named places. Returns the boxes their names take up. */
   drawPlaces(ctx, vb, C) {
-    if (this.scale < 0.25 || !this.graph.places?.length) return;
-    ctx.font = '500 12px Figtree, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const taken = [];
+    if (this.scale < 0.25 || !this.graph.places?.length) return taken;
+    ctx.font = '550 13px Figtree, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     let n = 0;
     for (const p of this.graph.places) {
       if (p.x < vb.x0 || p.x > vb.x1 || p.y < vb.y0 || p.y > vb.y1) continue;
       if (++n > 60) break;
       const [x, y] = this.toScreen(p.x, p.y);
       ctx.fillStyle = C.place; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.strokeText(p.name, x + 7, y); ctx.fillStyle = C.place; ctx.fillText(p.name, x + 7, y);
+      ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.strokeText(p.name, x + 7, y); ctx.fillStyle = C.label; ctx.fillText(p.name, x + 7, y);
+      taken.push({ x0: x - 5, y0: y - 9, x1: x + 9 + ctx.measureText(p.name).width, y1: y + 9 });
     }
+    return taken;
   }
 
+  /** The start is a ring on the road; stops and the destination are pins, so they never look alike. */
   drawPin(ctx, p, C) {
     const [x, y] = this.toScreen(p.x, p.y);
-    ctx.fillStyle = p.kind === 'start' ? '#1f9d55' : p.kind === 'stop' ? '#7c3aed' : p.kind === 'tap' ? C.label : '#d92d20';
+    ctx.save();
+    ctx.translate(x, y);
+    if (p.kind === 'start') {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = C.route; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      return;
+    }
+    ctx.fillStyle = p.kind === 'stop' ? '#6a3fc4' : p.kind === 'tap' ? '#14181b' : '#d5291c';
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(x, y - 14, 10, 0, Math.PI * 2); ctx.moveTo(x - 6, y - 7); ctx.lineTo(x, y); ctx.lineTo(x + 6, y - 7); ctx.fill(); ctx.stroke();
-    if (p.label) { ctx.fillStyle = '#fff'; ctx.font = '700 11px Figtree, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.label, x, y - 14); }
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-4, -9, -13, -14, -13, -23); ctx.arc(0, -23, 13, Math.PI, 0); ctx.bezierCurveTo(13, -14, 4, -9, 0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    if (p.label) { ctx.font = '800 15px Overpass, Figtree, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.label, 0, -22); } else { ctx.beginPath(); ctx.arc(0, -23, 4.5, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
   }
 
   drawPos(ctx, pos, C) {
-    const [x, y] = this.toScreen(pos.x, pos.y);
+    const [x, y] = this.toScreen(pos.x, pos.y), big = pos.driving ? 1.7 : 1.15;
     if (pos.acc) { ctx.fillStyle = C.route; ctx.globalAlpha = 0.14; ctx.beginPath(); ctx.arc(x, y, Math.max(8, pos.acc * this.scale), 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
-    ctx.save(); ctx.translate(x, y);
+    ctx.save(); ctx.translate(x, y); ctx.scale(big, big);
     const h = pos.heading != null && Number.isFinite(pos.heading) ? (pos.heading * Math.PI) / 180 - this.rot : null;
-    ctx.fillStyle = C.route; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
-    if (h == null) { ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    else { ctx.rotate(h); ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = pos.driving ? '#0b6246' : C.route; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 5;
+    ctx.beginPath();
+    if (h == null) ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    else { ctx.rotate(h); ctx.moveTo(0, -14); ctx.lineTo(10.5, 10); ctx.lineTo(0, 5); ctx.lineTo(-10.5, 10); ctx.closePath(); }
+    ctx.stroke(); ctx.shadowColor = 'transparent'; ctx.fill();
     ctx.restore();
   }
 }

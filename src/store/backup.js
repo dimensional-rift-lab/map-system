@@ -39,7 +39,7 @@ export class BackupService {
     let trips = 0;
     for (const m of maps) {
       if (m.mapId !== SAMPLE_ID && !(await this.store.loadBaseMap(m.mapId))) {
-        if (!m.base) throw new Error(`That backup is for the map "${m.mapName}", which is not on this phone. Load that map first.`);
+        if (!m.base) throw new Error(`That backup is for the map "${m.mapName}", which is not on this device. Load that map first.`);
         await this.store.saveBaseMap(m.base);
       }
       trips += await (await this.openWorld(m.mapId)).absorb(m, { changed: joined && m.mapId === ATLAS_ID });

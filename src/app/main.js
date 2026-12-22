@@ -14,24 +14,32 @@ import { MapView } from '../ui/mapview.js';
 import { PictureLayer } from '../ui/pictures.js';
 import { CreditLine } from '../ui/credit.js';
 import { $ } from '../ui/format.js';
-import { GoPanel, NavHud } from '../ui/go.js';
+import { drawIcons } from '../ui/icons.js';
+import { Shell } from '../ui/shell.js';
+import { Toast } from '../ui/toast.js';
+import { MapControls } from '../ui/controls.js';
+import { RecordControl } from '../ui/record.js';
+import { GoPanel } from '../ui/go.js';
+import { NavHud } from '../ui/drive.js';
 import { TripsPanel } from '../ui/trips.js';
 import { LearnedPanel } from '../ui/learned.js';
 import { MapPanel } from '../ui/mappanel.js';
 import { AreaPanel } from '../ui/area.js';
+import { SettingsPanel } from '../ui/settings.js';
+import { BackupPanel } from '../ui/backup.js';
 import { LiveHud } from '../ui/live.js';
 import { SearchBox } from '../ui/search.js';
 import { StreetLibrary } from './streets.js';
 import { World, SAMPLE_ID } from './world.js';
-
-const TABS = ['go', 'trips', 'learned', 'map'];
 
 /** Composition root: builds the pieces, connects them through the event bus, and owns the screen state. */
 class App {
   async boot() {
     this.env = new Environment();
     this.env.mark(document.documentElement);
+    drawIcons();
     this.bus = new EventBus();
+    this.toasts = new Toast(this.bus);
     this.store = new Persistence({ cloud: !this.env.onWeb });
     this.store.onProblem = (msg) => this.toast(msg, 9000);
     this.backup = new BackupService(this.store);
@@ -42,30 +50,39 @@ class App {
     this.recorder = new TripRecorder(this.bus, this.store);
     this.streets = new StreetLibrary({ store: this.store });
     this.addresses = new AddressFinder();
-    this.offline = new OfflineApp(this.env, { onUpdate: () => ($('updateNote').hidden = false) });
+    this.offline = new OfflineApp(this.env, { onUpdate: () => ($('updateBtn').hidden = false) });
 
     this.view = new MapView($('map'), this.bus);
+    this.shell = new Shell({ bus: this.bus, view: this.view });
     this.world = await World.open(this.store, this.bus, (await this.store.currentMap()) || SAMPLE_ID);
     await this.world.load();
     this.view.setWorld(this.world.graph, this.world.learner);
 
     this.credit = new CreditLine(this);
     this.nav = new NavHud(this);
+    this.record = new RecordControl(this);
+    this.controls = new MapControls(this);
     this.go = new GoPanel(this);
+    this.searchBox = new SearchBox(this);
     this.trips = new TripsPanel(this);
     this.learned = new LearnedPanel(this);
+    this.settings = new SettingsPanel(this);
+    this.backups = new BackupPanel(this);
     this.mapPanel = new MapPanel(this);
     this.area = new AreaPanel(this);
     this.live = new LiveHud(this);
-    this.searchBox = new SearchBox(this);
-    this.bindChrome();
+    $('updateBtn').onclick = () => this.offline.apply();
+    this.bindKeys();
     this.bus.on('world:changed', () => this.refresh());
     this.refresh();
     this.go.render();
+    this.shell.open('go', $('welcome').hidden ? 'peek' : 'half');
+    this.view.fit();
     this.startPictures();
     this.offline.start();
-    await this.recoverDrive();
-    if (this.world.isSample && !this.world.trips.length && !this.env.onWeb) this.toast('This is a made-up sample town. Open Trips and tap Learn from 12 sample trips to watch it learn.', 7000);
+    await this.record.recover();
+    this.ready = true;
+    if (this.world.isSample && !this.world.trips.length && !this.env.onWeb) this.toast('To watch the map learn, open Trips and press Try 12 sample trips.', 7000);
   }
 
   startPictures() {
@@ -76,35 +93,14 @@ class App {
   /** Pictures are for real places; the made-up town has none. */
   updatePictures() { this.pictures?.show(this.env.canUseServices && !this.world.isSample && prefs.get('layer.pictures', true)); }
 
-  /** A drive cut short by a crash or a closed page: keep what was recorded. */
-  async recoverDrive() {
-    const t = await this.recorder.recover();
-    if (!t) return;
-    await this.trips.learnOne(t);
-    this.toast('Your last recording was cut short. Everything up to then is saved on the Trips tab.', 8000);
-  }
-
-  bindChrome() {
-    for (const t of TABS) $(`tab-${t}`).onclick = () => { this.showTab(t); if ($('sheet').dataset.size === 'min') this.sheet('mid'); };
-    $('handle').onclick = () => { const s = $('sheet').dataset.size; this.sheet(s === 'min' ? 'mid' : s === 'mid' ? 'max' : 'min'); };
-    $('zin').onclick = () => this.view.zoomAt(this.view.w / 2, this.view.h / 2, 1.6);
-    $('zout').onclick = () => this.view.zoomAt(this.view.w / 2, this.view.h / 2, 1 / 1.6);
-    $('recenter').onclick = () => { if (this.nav.active) this.view.startFollow('nav'); else this.live.locate(); };
-    $('layersBtn').onclick = () => { const m = $('layermenu'); m.hidden = !m.hidden; $('layersBtn').setAttribute('aria-expanded', String(!m.hidden)); };
-    this.bus.on('map:tap', () => { $('layermenu').hidden = true; });
-    const ly = { lyLearned: 'learned', lySpeeds: 'speeds', lyTraces: 'traces' };
-    for (const [id, k] of Object.entries(ly)) {
-      $(id).checked = prefs.get(`layer.${k}`, this.view.layers[k]);
-      this.view.layers[k] = $(id).checked;
-      $(id).onchange = () => { this.view.layers[k] = $(id).checked; prefs.set(`layer.${k}`, $(id).checked); this.view.redraw(); };
-    }
-  }
-
-  showTab(t) { for (const x of TABS) { $(`tab-${x}`).setAttribute('aria-selected', String(x === t)); $(`pane-${x}`).hidden = x !== t; } }
-
-  sheet(size) {
-    $('sheet').dataset.size = size;
-    $('toast').style.bottom = size === 'min' ? '150px' : size === 'max' ? '88dvh' : 'calc(48dvh + 26px)';
+  /** Escape steps back; "/" jumps to the search box. */
+  bindKeys() {
+    document.addEventListener('keydown', (e) => {
+      const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+      if (e.key === '/' && !typing && !this.nav.active) { e.preventDefault(); this.searchBox.open(); }
+      if (e.key !== 'Escape' || typing || this.nav.active) return;
+      if (this.go.picking) this.go.pickOnMap(null); else if (this.go.tap) this.go.closeTap();
+    });
   }
 
   /** The world object was rebuilt (relearn, reset, backup loaded): point everything at it. */
@@ -120,6 +116,8 @@ class App {
     if (this.view.graph !== this.world.graph) { this.view.graph = this.world.graph; this.view.learner = this.world.learner; }
     this.trips.render();
     this.learned.render();
+    this.settings.render();
+    this.backups.render();
     this.mapPanel.render();
     this.area.render();
     this.credit.render();
@@ -135,7 +133,8 @@ class App {
     this.world = world;
     if (keepPlan) this.go.reproject(from, to); else this.go.clear();
     if (this.livePos) { const [x, y] = to.toXY(this.livePos.lat, this.livePos.lon); this.livePos = { ...this.livePos, x, y }; this.view.overlay.pos = { ...this.livePos }; }
-    this.view.overlay.trace = null;
+    this.trips.clearTrace();
+    $('learnReport').innerHTML = '';
     this.onWorld({ keepView });
     if (keepView) { [this.view.cx, this.view.cy] = to.toXY(lat, lon); this.view.redraw(); }
   }
@@ -145,14 +144,19 @@ class App {
     const world = await World.open(this.store, this.bus, mapId);
     await world.load();
     this.setWorld(world);
-    this.toast(`Now using ${world.graph.meta.name}.`);
+    this.toast(world.isSample ? 'You are in the practice town now.' : `Now using ${world.graph.meta.name}.`);
   }
 
-  /** Show a place that has no streets loaded: just the picture and the position. */
-  async showBlankAt({ lat, lon }) {
-    this.setWorld(World.blank(this.store, this.bus, lat, lon));
-    this.view.centerOn(0, 0, 0.25);
-    if (this.live.wantFollow && this.livePos) { this.live.wantFollow = false; this.view.startFollow('locate'); this.sheet('mid'); this.showTab('go'); }
+  /** Leave the practice town for a real place: on the streets kept here if they cover it, else just the picture. */
+  async showRealPlace({ lat, lon }) {
+    const mine = await World.open(this.store, this.bus, this.streets.id);
+    if (!mine.isSample) await mine.load();
+    const covered = !mine.isSample && mine.hasStreetsAt(...mine.graph.projection.toXY(lat, lon));
+    if (covered) await this.store.setCurrentMap(mine.mapId);
+    this.setWorld(covered ? mine : World.blank(this.store, this.bus, lat, lon));
+    const [x, y] = this.world.graph.projection.toXY(lat, lon);
+    this.view.centerOn(x, y, 0.4);
+    if (this.live.wantFollow && this.livePos) this.live.follow(this.livePos);
   }
 
   /** Streets were just downloaded: use them, and learn any drives that were waiting for them. */
@@ -167,7 +171,8 @@ class App {
       this.setWorld(world, { keepPlan: wasReal, keepView: wasReal });
       if (!wasReal) { const b = world.graph.bounds(); this.view.centerOn((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0.15); }
     }
-    this.go.route();
+    this.go.route({ show: true });
+    if (this.live.wantFollow || !this.go.planned) this.shell.resize('peek');
     await this.deliverInbox();
   }
 
@@ -178,14 +183,11 @@ class App {
     this.toast(`Learned from ${reports.length} waiting drive${reports.length > 1 ? 's' : ''}.`);
   }
 
-  gpsProblem(message) { this.toast(this.env.canUseGps ? message : 'Pages inside Claude cannot use GPS. Try Drive it (simulated), or open this app on its own web address.', 7000); }
+  gpsProblem(message) { this.toast(this.env.canUseGps ? message : 'Pages inside Claude can\'t use GPS. Use Preview here, or open the version on its own web address.', 7000); }
 
-  toast(msg, ms = 3500) {
-    const t = $('toast');
-    t.textContent = msg; t.hidden = false;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (t.hidden = true), ms);
-  }
+  toast(msg, ms) { this.toasts.show(msg, ms); }
+  /** Something that takes a while is under way; an empty text ends it. */
+  busy(text) { $('busyChip').textContent = text; $('busyChip').hidden = !text; }
 }
 
 const app = new App();

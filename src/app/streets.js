@@ -12,7 +12,7 @@ export class StreetLibrary {
     const raw = await this.downloader.load(box);
     const atlas = StreetAtlas.fromJSON(await this.store.loadAtlas()).add(raw, box);
     const json = atlas.toGraph().toJSON();
-    if ((await this.store.saveAtlas(atlas.toJSON())) === undefined) throw new Error('There is no room on this phone for those streets. Free up some space or pick a smaller area.');
+    if ((await this.store.saveAtlas(atlas.toJSON())) === undefined) throw new Error('There is no room on this device for those streets. Free up some space or pick a smaller area.');
     await this.store.saveBaseMap(json);
     return json;
   }

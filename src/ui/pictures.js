@@ -23,7 +23,7 @@ export class PictureLayer {
   async show(on) {
     this.wanted = on;
     this.container.hidden = !on;
-    if (on && !this.map) await (this.loading ??= this.create().catch((e) => { console.warn('map pictures', e); this.problem ||= 'Map pictures could not start here, so roads are drawn from the ones on this phone.'; this.loading = null; }));
+    if (on && !this.map) await (this.loading ??= this.create().catch((e) => { console.warn('map pictures', e); this.problem ||= 'Map pictures could not start here, so roads are drawn from the ones on this device.'; this.loading = null; }));
     if (on) this.map?.resize();
     this.onChange();
   }
@@ -33,7 +33,7 @@ export class PictureLayer {
   }
 
   async create() {
-    if (!PictureLayer.supported()) { this.problem = 'This browser cannot draw map pictures (it needs WebGL 2), so roads are drawn from the ones on this phone.'; throw new Error('no WebGL 2'); }
+    if (!PictureLayer.supported()) { this.problem = 'This browser cannot draw map pictures (it needs WebGL 2), so roads are drawn from the ones on this device.'; throw new Error('no WebGL 2'); }
     const base = new URL('../../vendor/maplibre/', import.meta.url);
     document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${base}maplibre-gl.css` }));
     const gl = await import(`${base}maplibre-gl.mjs`);
@@ -54,7 +54,7 @@ export class PictureLayer {
     this.failedAt = Date.now();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.retry(), 15000);
-    if (!this.failing) { this.failing = true; this.problem = 'Map pictures are not arriving right now, so roads are drawn from the ones on this phone.'; this.onChange(); }
+    if (!this.failing) { this.failing = true; this.problem = 'Map pictures are not arriving right now, so roads are drawn from the ones on this device.'; this.onChange(); }
   }
   retry() {
     if (!this.map || !this.failing) return;

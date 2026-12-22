@@ -1,120 +1,100 @@
-import { $, esc, dist } from './format.js';
+import { $, esc, dist, when, span, plural } from './format.js';
+import { askTwice } from './confirm.js';
+import { boundsOf } from './go.js';
 import { TraceParser } from '../learn/trace.js';
 import { ReplaySource } from '../nav/sources.js';
 
-/** The Trips tab: record, import, replay and delete trips, and show what each one taught. */
+/** The Trips section: import, show, replay and delete trips, and say what each one taught. */
 export class TripsPanel {
   constructor(app) {
     this.app = app;
-    $('recBtn').onclick = () => this.toggleRecord();
     $('gpxFile').onchange = (e) => this.importFiles([...e.target.files]).finally(() => (e.target.value = ''));
     $('sampleTrips').onclick = () => this.sample();
-    $('relearn').onclick = () => this.relearn();
-    app.bus.on('gps:status', ({ state }) => { if (state === 'denied' && app.recorder.recording) this.toggleRecord(); });
-    app.bus.on('rec:fix', ({ count }) => { $('recStatus').innerHTML = `<span class="recdot"></span>Recording: ${count} GPS points`; });
+    $('traceChip').onclick = () => this.clearTrace();
+    $('toTrips').onclick = () => app.shell.open('trips', 'half');
   }
 
+  /** Recorded trips are named by their time, so the time is only added to names that lack it. */
+  static title(t) { return t.source === 'recorded' ? when(new Date(t.start)) : t.name; }
+
   render() {
-    const w = this.app.world;
-    $('sampleTrips').hidden = !w.isSample;
-    $('sampleTrips').disabled = w.trips.some((t) => t.source === 'sample');
-    $('sampleTrips').textContent = $('sampleTrips').disabled ? 'Sample trips already learned' : 'Learn from 12 sample trips';
+    const w = this.app.world, el = $('tripList');
+    const sample = $('sampleTrips'), done = w.trips.some((t) => t.source === 'sample');
+    sample.hidden = !w.isSample || done;
+    sample.disabled = false;
+    sample.textContent = 'Try 12 sample trips';
     const sums = new Map(w.learner.trips.map((t) => [t.id, t]));
-    $('tripList').innerHTML = w.trips.length ? w.trips.slice().reverse().map((t) => {
-      const s = sums.get(t.id);
-      const d = new Date(t.start);
-      return `<div class="item"><div class="t">${esc(t.name)}</div><div class="s">${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${t.points.length} points${s ? ` · ${dist(s.metres)} matched to roads (${Math.round(s.matchedShare * 100)}%)` : ''}</div>
-        <div class="row"><button class="btn small" data-show="${esc(t.id)}">Show</button><button class="btn small" data-replay="${esc(t.id)}">Replay</button><button class="btn small" data-del="${esc(t.id)}">Delete</button></div></div>`;
-    }).join('') : '<p class="muted">No trips yet.</p>';
+    el.innerHTML = w.trips.length ? w.trips.slice().reverse().map((t) => {
+      const s = sums.get(t.id), secs = (t.end - t.start) / 1000, facts = [
+        t.source === 'recorded' ? '' : when(new Date(t.start)), s ? dist(s.metres) : '', secs > 0 ? span(secs * 1000) : '', s ? `${Math.round(s.matchedShare * 100)}% on known roads` : '',
+      ].filter(Boolean).join(' · ');
+      return `<div class="item"><div class="t">${esc(TripsPanel.title(t))}</div><div class="s">${esc(facts)}</div>
+        <div class="row"><button class="btn small" data-show="${esc(t.id)}">Show</button><button class="btn small" data-replay="${esc(t.id)}">Replay</button><button class="btn small danger" data-del="${esc(t.id)}">Delete</button></div></div>`;
+    }).join('') : `<p class="muted">None yet. ${this.app.env.canUseGps ? 'Record a drive or import a GPS file.' : w.isSample ? 'Import a GPS file, or try the sample trips to see how it works.' : 'Import a GPS file to start.'}</p>`;
     const find = (id) => w.trips.find((t) => t.id === id);
-    $('tripList').querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => this.show(find(b.dataset.show))));
-    $('tripList').querySelectorAll('[data-replay]').forEach((b) => (b.onclick = () => this.replay(find(b.dataset.replay))));
-    $('tripList').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
-      if (b.dataset.armed) { w.deleteTrip(b.dataset.del); this.app.toast('Trip deleted. What it taught the map stays until you relearn.'); }
-      else { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; }
+    el.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => this.show(find(b.dataset.show))));
+    el.querySelectorAll('[data-replay]').forEach((b) => (b.onclick = () => this.replay(find(b.dataset.replay))));
+    el.querySelectorAll('[data-del]').forEach((b) => askTwice(b, 'Really delete?', () => {
+      if (this.shownId === b.dataset.del) this.clearTrace();
+      w.deleteTrip(b.dataset.del);
+      this.app.toast('Trip deleted. What it taught the map stays until you learn again, under Settings.', 5000);
     }));
   }
 
   show(t) {
     if (!t) return;
-    const w = this.app.world, proj = w.graph.projection;
+    const { world: w, view, shell, controls } = this.app, proj = w.graph.projection;
     const raw = t.points.map((p) => proj.toXY(p.lat, p.lon));
     const { pieces } = w.learner.cleaner.clean(t, proj);
-    this.app.view.overlay.trace = { raw, clean: pieces.map((pc) => pc.map((p) => [p.x, p.y])) };
-    const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
-    this.app.view.fit({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
-    this.app.sheet('min');
+    view.overlay.trace = { raw, clean: pieces.map((pc) => pc.map((p) => [p.x, p.y])) };
+    controls.show('traces');
+    this.shownId = t.id;
+    $('traceChip').hidden = false;
+    $('traceChip').firstElementChild.textContent = `Trip: ${TripsPanel.title(t)}`;
+    $('traceChip').setAttribute('aria-label', 'Stop showing this trip');
+    view.stopFollow();
+    shell.resize('peek');
+    view.fit(boundsOf(raw));
   }
+  clearTrace() { this.shownId = null; this.app.view.overlay.trace = null; $('traceChip').hidden = true; this.app.view.redraw(); }
 
   replay(t) {
     if (!t) return;
     this.show(t);
     const src = new ReplaySource(t, this.app.world.graph.projection, 6);
-    src.onEnd = () => this.app.toast('Replay finished.');
-    this.app.nav.begin(null, [], src, { label: `${t.name}, 6x speed` });
+    src.onEnd = () => { this.app.nav.end(); this.app.toast('Replay finished.'); };
+    this.app.nav.begin(null, [], src, { label: `${TripsPanel.title(t)}, 6 times speed` });
     src.start();
-  }
-
-  toggleRecord() {
-    const app = this.app;
-    if (app.recorder.recording) {
-      const trace = app.recorder.stop();
-      app.location.letGo('rec');
-      $('recBtn').textContent = 'Record a trip';
-      app.nav.recLabel?.();
-      if (!trace) { $('recStatus').textContent = 'Recording stopped. It was too short to learn from.'; return; }
-      this.learnOne(trace);
-      return;
-    }
-    if (!app.env.canUseGps) { app.gpsProblem(); return; }
-    app.recorder.start();
-    $('recBtn').textContent = 'Stop recording';
-    app.nav.recLabel?.();
-    $('recStatus').innerHTML = '<span class="recdot"></span>Waiting for GPS...';
-    app.location.hold('rec');
-  }
-
-  /** Learn from a finished recording, or keep it for later if its streets are not loaded yet. */
-  async learnOne(trace) {
-    const { app } = this;
-    if (!app.world.isSample && app.world.covers(trace)) { this.report([await app.world.learn(trace)]); } else {
-      await app.inbox.add(trace);
-      this.report([], [`${trace.name} is saved (${trace.points.length} GPS points). There are no streets loaded there yet. Load them on the Map tab and it will be learned.`], 'Drive saved');
-    }
-    await app.recorder.forget();
   }
 
   async importFiles(files) {
     if (!files.length) return;
-    const w = this.app.world;
-    const reps = [], problems = [];
+    const w = this.app.world, reps = [], problems = [];
+    this.app.busy(`Reading ${plural(files.length, 'file')}...`);
+    await new Promise((r) => setTimeout(r, 30));
     for (const f of files) {
       try {
         const tr = TraceParser.parse(await f.text(), f.name.replace(/\.[^.]+$/, ''));
         tr.id = `f-${tr.start}-${tr.points.length}`;
-        if (!w.covers(tr)) { problems.push(`${f.name}: this trip is outside the current map. Load the streets for that area on the Map tab first.`); continue; }
-        reps.push(await w.learn(tr));
+        if (!w.covers(tr)) { problems.push(`${f.name}: this trip is outside the current map. Load the streets for that area under Settings first.`); continue; }
+        const rep = await w.learn(tr);
+        if (rep.duplicate) problems.push(`${f.name}: you already have this trip.`); else reps.push(rep);
       } catch (e) { problems.push(`${f.name}: ${e.message}`); }
     }
+    this.app.busy('');
     this.report(reps, problems);
+    $('pane-trips').scrollTop = 0;
   }
 
   async sample() {
     $('sampleTrips').disabled = true;
     $('sampleTrips').textContent = 'Driving 12 sample trips...';
     const { TripSimulator } = await import('../sample/trips.js');
-    const trips = new TripSimulator().sampleTrips();
     const reps = [];
-    for (const t of trips) reps.push(await this.app.world.learn(t));
+    for (const t of new TripSimulator().sampleTrips()) reps.push(await this.app.world.learn(t));
     this.report(reps);
-    this.app.toast('Learned from 12 sample trips. Look for the pink roads.');
-    this.app.view.layers.learned = true; $('lyLearned').checked = true;
-  }
-
-  relearn() {
-    const reps = this.app.world.relearn();
-    this.app.onWorld();
-    this.report(reps.filter((r) => !r.duplicate), [], 'Relearned from all saved trips.');
+    this.app.controls.show('learned');
+    this.app.toast('Learned from 12 sample trips. The pink roads on the map are new.', 5000);
   }
 
   report(reps, problems = [], title) {
@@ -124,14 +104,14 @@ export class TripsPanel {
     const reshaped = new Set(reps.flatMap((r) => r.reshaped || [])).size;
     const lines = [];
     if (reps.length) {
-      lines.push(`${reps.length} trip${reps.length > 1 ? 's' : ''}, ${sum('points')} GPS points, ${sum('dropped')} bad points thrown away`);
-      lines.push(`Real speeds recorded on ${sum('speedObs')} road pieces`);
-      if (reshaped) lines.push(`${reshaped} road shape${reshaped > 1 ? 's' : ''} corrected`);
-      if (sum('newCandidates')) lines.push(`${sum('newCandidates')} stretch${sum('newCandidates') > 1 ? 'es' : ''} off the map, kept as possible new roads`);
-      if (promoted) lines.push(`${promoted} new road${promoted > 1 ? 's' : ''} added to the map and usable for routes`);
+      lines.push(`Real speeds on ${plural(sum('speedObs'), 'stretch', 'stretches')} of road`);
+      if (promoted) lines.push(`${plural(promoted, 'new road')} added, and routes can use ${promoted > 1 ? 'them' : 'it'}`);
+      if (reshaped) lines.push(`${plural(reshaped, 'road shape')} corrected`);
+      if (sum('newCandidates')) lines.push(`${plural(sum('newCandidates'), 'stretch', 'stretches')} off the map, kept as possible new roads`);
+      lines.push(`${sum('points').toLocaleString()} GPS points used, ${sum('dropped')} bad ones thrown away`);
       if (reps.some((r) => r.noTime)) lines.push('Some files had no times, so they taught shapes but not speeds');
     }
-    $('learnReport').innerHTML = (reps.length || problems.length) ? `<div class="report"><b>${esc(title || 'What this taught the map')}</b><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : '';
-    $('recStatus').textContent = '';
+    const heading = title || (reps.length ? `What ${reps.length > 1 ? `these ${reps.length} trips` : 'this trip'} taught the map` : 'Nothing was learned');
+    $('learnReport').innerHTML = (reps.length || problems.length) ? `<div class="card" role="status"><h3>${esc(heading)}</h3><ul>${[...lines, ...problems].map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : '';
   }
 }

@@ -64,7 +64,7 @@ export class SearchIndex {
     }
     for (const p of this.saved) { const s = this.score(p.name, q); if (s) out.push({ kind: 'saved', name: p.name, sub: 'Saved place', x: p.x, y: p.y, score: s + 30 }); }
     for (const p of this.graph.places || []) { const s = Math.max(this.score(p.name, q), p.addr ? this.score(p.addr, q) - 5 : 0); if (s) out.push({ kind: 'place', name: p.name, sub: p.addr || kindLabel(p.kind), x: p.x, y: p.y, score: s + 5 }); }
-    for (const st of this.streets) { const s = this.score(st.name, q); if (s) out.push({ kind: 'street', name: st.name, sub: st.learned ? 'Road learned from your trips' : `Street, ${(st.len / 1609.344).toFixed(1)} mi`, x: st.x, y: st.y, score: s }); }
+    for (const st of this.streets) { const s = this.score(st.name, q); if (s) out.push({ kind: 'street', name: st.name, sub: st.learned ? 'Road learned from your trips' : 'Street', x: st.x, y: st.y, score: s }); }
     if (near) for (const o of out) o.dist = Math.hypot(o.x - near.x, o.y - near.y);
     out.sort((a, b) => b.score - a.score || (a.dist ?? 0) - (b.dist ?? 0));
     const seen = new Set();

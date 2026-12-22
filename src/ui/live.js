@@ -1,7 +1,7 @@
 import { $ } from './format.js';
 
 /**
- * Connects the phone's GPS to the screen: the blue dot, the follow button, the signal message, and
+ * Connects the phone's GPS to the screen: the position arrow, the signal message, and
  * keeping the screen on while a drive is guided or recorded.
  */
 export class LiveHud {
@@ -17,12 +17,13 @@ export class LiveHud {
     bus.on('rec:stop', () => app.wake.release('rec'));
     bus.on('hud:begin', ({ kind }) => { if (kind === 'live') this.keepScreenOn('nav'); });
     bus.on('hud:end', () => app.wake.release('nav'));
-    bus.on('map:follow', (on) => $('recenter').classList.toggle('on', on));
     $('locateBtn').onclick = () => this.locate();
   }
 
   async keepScreenOn(why) {
-    if (!(await this.app.wake.hold(why))) this.app.toast('Keep this screen on yourself while you drive. GPS stops when it turns off, and this browser would not let the page keep it on.', 8000);
+    if ((await this.app.wake.hold(why)) || this.warned) return;
+    this.warned = true; // once is enough
+    this.app.toast('Keep your screen on while you drive. This browser won\'t do it for you, and GPS stops when it turns off.', 6000);
   }
 
   /** Show my position and keep the map on it. */
@@ -37,12 +38,12 @@ export class LiveHud {
   follow(f) {
     const { app } = this;
     const here = app.world.hasStreetsAt(f.x, f.y);
-    if (app.world.isSample) { this.wantFollow = true; app.showBlankAt(f); return; }
+    if (app.world.isSample) { this.wantFollow = true; app.showRealPlace(f); return; }
     this.wantFollow = false;
     app.view.startFollow('locate', Math.max(app.view.scale, 0.6));
     app.view.followPos([f.x, f.y], null);
-    app.sheet(here ? 'min' : 'mid');
     app.area.render();
+    app.shell.open('go', here ? 'peek' : 'half');
   }
 
   fix(f) {
@@ -62,6 +63,7 @@ export class LiveHud {
     const chip = $('gpsChip');
     chip.textContent = message;
     chip.hidden = !message || state === 'denied';
+    chip.classList.toggle('warn', state !== 'waiting');
     if (state !== 'denied') return;
     this.wantFollow = false;
     this.app.gpsProblem(message);

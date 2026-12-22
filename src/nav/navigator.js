@@ -104,12 +104,14 @@ export class Navigator {
     };
   }
 
+  /** Read words out loud, where the browser can. */
+  say(text) { try { const u = new SpeechSynthesisUtterance(text); speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* not available */ } }
+
   speak(st) {
     if (!this.voice || !st.next) return;
     const key = (k) => `${st.stepIndex}:${k}`;
-    const say = (text) => { try { const u = new SpeechSynthesisUtterance(text); speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* not available */ } };
     const imperial = this.imperial !== false;
-    if (st.toNext < 60 && !this.announced.has(key('now'))) { this.announced.add(key('now')); say(st.next.text); }
-    else if (st.toNext < 260 && st.toNext > 120 && !this.announced.has(key('soon'))) { this.announced.add(key('soon')); say(`In ${imperial ? Math.round(st.toNext * 3.28 / 100) * 100 + ' feet' : Math.round(st.toNext / 50) * 50 + ' metres'}, ${st.next.text}`); }
+    if (st.toNext < 60 && !this.announced.has(key('now'))) { this.announced.add(key('now')); this.say(st.next.text); }
+    else if (st.toNext < 260 && st.toNext > 120 && !this.announced.has(key('soon'))) { this.announced.add(key('soon')); this.say(`In ${imperial ? Math.round(st.toNext * 3.28 / 100) * 100 + ' feet' : Math.round(st.toNext / 50) * 50 + ' metres'}, ${st.next.text}`); }
   }
 }

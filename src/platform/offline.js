@@ -10,7 +10,7 @@ export class OfflineApp {
     try {
       const reg = await navigator.serviceWorker.register('./sw.js');
       const check = (w) => { if (w && w.state === 'installed' && navigator.serviceWorker.controller) { this.waiting = w; this.onUpdate?.(); } };
-      check(reg.waiting);
+      if (reg.waiting && navigator.serviceWorker.controller) { this.waiting = reg.waiting; this.apply(); return; } // just opened, so nothing to interrupt
       reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => check(w)); });
     } catch { /* no offline copy; the app still works online */ }
   }

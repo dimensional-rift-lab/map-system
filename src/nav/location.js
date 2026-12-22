@@ -65,7 +65,7 @@ export class LiveLocation {
     f.heading = this.heading.next(f);
     this.last = f;
     this.lastSeen = this.now();
-    if (f.acc > ROUGH) this.say('rough', f.acc > 1000 ? 'Your phone is only sharing a rough location. Allow precise location for this page.' : `Weak GPS, within ${Math.round(f.acc)} m`);
+    if (f.acc > ROUGH) this.say('rough', f.acc > 1000 ? 'Your device is only sharing a rough location. Allow precise location for this page.' : `Weak GPS, within ${Math.round(f.acc)} m`);
     else this.say('ok');
     this.bus.emit('gps:fix', f);
   }

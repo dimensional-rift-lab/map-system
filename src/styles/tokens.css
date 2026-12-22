@@ -1,0 +1,18 @@
+/* Colours, type and sizes. The look comes from road signs: a sign-green face with a white keyline,
+   lettering drawn for highways, red only for recording and stopping, pink only for what was learned. */
+@font-face{font-family:Figtree;src:url(../../vendor/figtree/figtree-latin-wght-normal.woff2) format("woff2");font-weight:300 900;font-display:swap}
+@font-face{font-family:Overpass;src:url(../../vendor/overpass/overpass-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;
+--sign-font:Overpass,Figtree,system-ui,sans-serif;--text-font:Figtree,system-ui,sans-serif;
+--panel:light-dark(#ffffff,#1b1f24);--panel-2:light-dark(#f1f3f0,#272d33);--panel-3:light-dark(#e4e8e3,#343b43);
+--ink:light-dark(#14181b,#eef1f0);--ink-2:light-dark(#50585c,#aeb7ba);--line:light-dark(#dde2dc,#363e46);
+--sign:light-dark(#0b6246,#0e6a4d);--sign-deep:light-dark(#084a35,#094b37);--on-sign:#ffffff;
+--go:light-dark(#0b6246,#4fd3a2);--on-go:light-dark(#ffffff,#06231a);
+--stop:light-dark(#c4281b,#ff8274);--on-stop:light-dark(#ffffff,#2b0703);
+--route:light-dark(#1f4fd8,#6c9bff);--learned:light-dark(#c2185b,#ff6ba8);
+--good:light-dark(#0f7340,#58d692);--warn-bg:light-dark(#ffe7ad,#4a3608);--warn-ink:light-dark(#4d3400,#ffe0a0);
+--trace:light-dark(#70767d,#8d949c);
+--map-ground:light-dark(#e9ece4,#11151a);--map-casing:light-dark(#bcc4b8,#05070a);--map-local:light-dark(#ffffff,#3b444e);--map-arterial:light-dark(#f8d06b,#8a6d23);--map-highway:light-dark(#ec8f49,#ae5a22);--map-label:light-dark(#33393c,#d6dbdc);
+--shadow:0 2px 6px light-dark(rgba(20,30,25,.16),rgba(0,0,0,.5)),0 8px 24px light-dark(rgba(20,30,25,.14),rgba(0,0,0,.4));
+--tap:48px;--panel-w:clamp(340px,32vw,430px);--panel-h:0px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}

@@ -2,39 +2,56 @@ import { $, dist } from './format.js';
 import { StreetLibrary } from '../app/streets.js';
 import { prefs } from '../store/storage.js';
 
-/** Getting real streets: the card that offers them where the map has none, and the Map tab's buttons. */
+const BUTTONS = ['areaLoad', 'loadHere', 'loadView', 'loadThis'];
+const CLOSE_ENOUGH = 0.02; // px per metre; zoomed out further than this, "here" means nothing
+
+/** Getting real streets: the card and the map button that offer them where there are none, and the buttons in Settings. */
 export class AreaPanel {
   constructor(app) {
     this.app = app;
     const size = $('areaSize');
     size.value = String(prefs.get('areaSize', 6400));
     size.onchange = () => prefs.set('areaSize', +size.value);
-    $('areaLoad').onclick = () => this.loadHere();
+    $('areaLoad').onclick = () => this.loadAround(this.bareSpot());
     $('loadHere').onclick = () => this.loadHere();
-    $('loadView').onclick = () => this.loadView();
+    $('loadView').onclick = $('loadThis').onclick = () => this.loadAround({ x: app.view.cx, y: app.view.cy });
+    app.bus.on('map:view', () => this.renderOffer());
+    app.bus.on('ui:size', () => this.renderOffer());
+  }
+
+  /** The place in question with no streets under it: the one picked, or else the live position. */
+  bareSpot() {
+    const { env, world, go, livePos } = this.app;
+    if (!env.canUseServices || world.isSample) return null;
+    return [go.tap, livePos].filter(Boolean).slice(0, 1).find((p) => !world.hasStreetsAt(p.x, p.y)) || null;
   }
 
   render() {
-    const { app } = this, p = app.livePos;
-    const missing = app.env.canUseServices && p && !app.world.hasStreetsAt(p.x, p.y);
-    $('areaCard').hidden = !missing;
-    $('welcome').hidden = !app.env.canUseGps || !!p || !app.world.isSample;
+    const { app } = this;
+    $('areaCard').hidden = !this.bareSpot();
+    $('areaWhy').textContent = app.go.tap ? 'Routes to this place need its streets. Load them once and they work with no signal too.' : 'Load the streets around you once, and routes work here even with no signal.';
+    $('welcome').hidden = !app.env.canUseGps || !!app.livePos || !app.world.isSample;
+    this.renderOffer();
+  }
+
+  /** On the map itself: the part being looked at has no streets yet. */
+  renderOffer() {
+    const { app } = this, { view, world, env } = app;
+    const bare = env.canUseServices && !world.isSample && !this.busy && !app.nav.active && view.scale > CLOSE_ENOUGH && !world.hasStreetsAt(view.cx, view.cy);
+    $('loadThis').hidden = !bare || (!$('areaCard').hidden && (app.shell.isSide || app.shell.size !== 'peek'));
   }
 
   say(text) { for (const id of ['areaStatus', 'loadStatus']) $(id).textContent = text; }
 
   async loadHere() {
     const p = this.app.livePos;
-    if (!p) { this.app.live.locate(); this.say('Waiting for your position. Tap again once the map finds you.'); return; }
-    await this.load(StreetLibrary.around(p.lat, p.lon, +$('areaSize').value));
+    if (p) { await this.loadLatLon(p.lat, p.lon); return; }
+    const { app } = this;
+    if (app.env.canUseGps) app.toast('Finding you first. Then load the streets.', 5000);
+    app.live.locate();
   }
-
-  async loadView() {
-    const { view, world } = this.app;
-    const [x, y] = view.toWorld(view.w / 2, view.h / 2);
-    const [lat, lon] = world.graph.projection.toLatLon(x, y);
-    await this.load(StreetLibrary.around(lat, lon, +$('areaSize').value));
-  }
+  async loadAround(p) { if (p) await this.loadLatLon(...this.app.world.graph.projection.toLatLon(p.x, p.y)); }
+  async loadLatLon(lat, lon) { await this.load(StreetLibrary.around(lat, lon, +$('areaSize').value)); }
 
   /** Streets covering a list of {x, y} points, for a trip that leaves the loaded area. */
   boxAround(points) {
@@ -48,19 +65,15 @@ export class AreaPanel {
   async load(box) {
     const { app } = this;
     if (this.busy) return;
-    if (app.nav.active) { app.toast('End guidance first, then load streets.'); return; }
-    this.busy = true;
-    for (const id of ['areaLoad', 'loadHere', 'loadView']) $(id).disabled = true;
-    this.say('Downloading streets. A big area can take a minute...');
+    if (app.nav.active) { app.toast('End the drive first, then load streets.'); return; }
+    this.setBusy(true);
+    this.say('Loading streets. A big area can take a minute.');
     try {
-      const json = await app.streets.addArea(box);
-      await app.useStreets(json);
-      const g = app.world.graph;
-      this.say(`Loaded. Your map now has ${dist(g.totalLength((e) => e.source === 'base'))} of road and ${g.places.length.toLocaleString()} places.`);
-    } catch (e) { console.warn(e); this.say(e.message); app.toast(e.message, 6000); } finally {
-      this.busy = false;
-      for (const id of ['areaLoad', 'loadHere', 'loadView']) $(id).disabled = false;
-      this.render();
-    }
+      await app.useStreets(await app.streets.addArea(box));
+      const text = `Streets loaded. This device now has ${dist(app.world.graph.totalLength((e) => e.source === 'base'))} of road.`;
+      this.say(text);
+      app.toast(text, 5000);
+    } catch (e) { console.warn(e); this.say(e.message); app.toast(e.message, 7000); } finally { this.setBusy(false); this.render(); }
   }
+  setBusy(on) { this.busy = on; for (const id of BUTTONS) $(id).disabled = on; this.app.busy(on ? 'Loading streets...' : ''); this.renderOffer(); }
 }

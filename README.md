@@ -13,7 +13,7 @@ no accounts. Trips and everything learned stay in your browser.
 | Address search | OpenStreetMap Nominatim | when you tap to search online | the words typed, the rough area |
 
 Map data © OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, © OpenMapTiles.
-Included libraries: MapLibre GL JS (BSD-3-Clause) and the Figtree font (OFL 1.1); licences are in `vendor/`.
+Included libraries: MapLibre GL JS (BSD-3-Clause) and the Figtree and Overpass fonts (OFL 1.1); licences are in `vendor/`.
 
 ## Limits
 
@@ -26,4 +26,4 @@ Included libraries: MapLibre GL JS (BSD-3-Clause) and the Figtree font (OFL 1.1)
 Plain ES modules, no build step. `src/core` geometry and events, `src/map` road graph and
 OpenStreetMap import, `src/routing`, `src/learn`, `src/nav` positions, guidance and recording,
 `src/services` outside services, `src/platform` browser features, `src/store` saving and backup,
-`src/ui` screens, `src/app` puts it together.
+`src/ui` screens, `src/styles` their look, `src/app` puts it together.

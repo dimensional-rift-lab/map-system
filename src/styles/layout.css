@@ -1,0 +1,54 @@
+/* Two arrangements, chosen by src/ui/shell.js: "sheet" (phone held upright: panel at the bottom)
+   and "side" (computer, tablet or phone on its side: panel down the left). Everything floating on the
+   map lives in .overlay, which always ends where the panel begins, so the two never overlap. */
+#app{position:fixed;inset:0;overflow:hidden}
+#stage{position:absolute;inset:0;background:var(--map-ground)}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:grab}
+#map:active{cursor:grabbing}
+#map:focus-visible{outline-offset:-4px}
+#pictures{position:absolute;inset:0}
+.overlay{container:stage/size;position:absolute;inset:0 0 var(--panel-h) 0;z-index:3;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:calc(10px + env(safe-area-inset-top)) 12px 6px;gap:10px}
+.overlay button,.overlay a,.overlay .popover,.overlay .recording{pointer-events:auto}
+.o-top{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.o-bottom{display:flex;flex-direction:column;gap:8px}
+.o-tools{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.o-left{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.o-right{display:flex;flex-direction:column;align-items:flex-end;gap:10px;position:relative}
+
+.panel{position:absolute;z-index:5;background:var(--panel);display:flex;flex-direction:column}
+.pane{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px 20px}
+.head{flex:none;padding:2px 16px 12px}
+#sheet:not([data-size=peek]) .head:not(#head-go){border-bottom:1px solid var(--line);margin-bottom:8px}
+.nav{flex:none;display:flex;border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+.nav button{flex:1;border:0;background:transparent;min-height:56px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.nav button[aria-selected=true]{color:var(--go)}
+.nav button[aria-selected=true] .ic{stroke-width:2.6}
+
+/* bottom sheet */
+[data-layout=sheet] .panel{left:0;right:0;bottom:0;border-radius:22px 22px 0 0;box-shadow:0 -3px 20px rgba(0,0,0,.16)}
+[data-layout=sheet] #sheet{max-height:calc(100% - 64px)}
+[data-layout=sheet] #sheet[data-size=peek] .pane{display:none}
+[data-layout=sheet] #sheet[data-size=half]{max-height:min(56%,calc(100% - 64px))}
+[data-layout=sheet] #sheet[data-size=full]{height:calc(100% - 64px)}
+[data-layout=sheet] #sheet.dragging{max-height:calc(100% - 64px)}
+[data-layout=sheet] #sheet.dragging .pane{display:block}
+[data-layout=sheet][data-size=full] .o-tools,[data-layout=sheet][data-size=full] .o-top{display:none}
+.handle{flex:none;border:0;background:transparent;height:26px;width:100%;display:grid;place-items:center;touch-action:none}
+.handle::before{content:"";width:44px;height:5px;border-radius:3px;background:var(--panel-3)}
+.head{touch-action:none}
+.head input,.head button{touch-action:manipulation}
+
+/* side panel */
+[data-layout=side] #stage{left:var(--panel-w)}
+[data-layout=side] .panel{left:0;top:0;bottom:0;width:var(--panel-w);border-right:1px solid var(--line)}
+[data-layout=side] .handle{display:none}
+[data-layout=side] .nav{order:-1;border-top:0;border-bottom:1px solid var(--line);padding:6px 8px;margin-bottom:14px}
+[data-layout=side] .nav button{min-height:52px}
+[data-layout=side] .head{touch-action:auto}
+/* Little height: only what is needed at the moment stays on the map. Zoom also works by pinching. */
+@container stage (max-height:330px){.o-right .zoom{display:none}}
+@container stage (max-height:240px){.o-left:has(#recFab) #loadThis{display:none}}
+.driving .overlay:has(.toast:not([hidden])) .zoom,.driving .overlay:has(.toast:not([hidden])) #layersBtn{display:none}
+.driving[data-layout=sheet]:has(.dash[data-steps=on]) .o-tools,.driving[data-layout=sheet]:has(.dash[data-steps=on]) .toast{display:none}
+@media (max-height:700px){.driving .zoom{display:none}}
+@media (max-height:520px){.driving #layersBtn{display:none}[data-layout=side] .nav button{flex-direction:row;min-height:44px;gap:6px}[data-layout=side] .nav{margin-bottom:8px}}

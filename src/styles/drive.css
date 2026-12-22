@@ -1,0 +1,38 @@
+/* The driving screen: read at arm's length, pressed without looking for long. */
+.driving #recFab,.driving #recLive{display:none}
+.sign{align-self:stretch;max-width:620px;background:var(--sign);color:var(--on-sign);border-radius:22px;padding:5px;box-shadow:var(--shadow)}
+.sign .face{border:2.5px solid rgba(255,255,255,.92);border-radius:17px;padding:12px 16px 10px 12px;display:flex;gap:14px;align-items:center}
+.sign svg{width:84px;height:84px;flex:none;fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.sign b{display:block;font:800 46px/.95 var(--sign-font);letter-spacing:-.01em;font-variant-numeric:tabular-nums;padding-top:4px}
+.sign .what{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:700 25px/1.12 var(--sign-font);margin-top:4px;text-wrap:balance}
+.sign .then{display:flex;align-items:center;gap:8px;font:600 18px/1.2 var(--sign-font);padding:8px 14px 5px}
+.sign .then svg{width:26px;height:26px}
+.sign .then span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sign[data-kind=replay] svg{display:none}
+.sign[data-kind=replay] b{font-size:28px}.sign[data-kind=replay] .what{font-size:19px}
+.speedo{background:var(--panel);box-shadow:var(--shadow);border-radius:18px;min-width:84px;padding:10px 12px 8px;text-align:center}
+.speedo b{display:block;font:800 40px/.9 var(--sign-font);font-variant-numeric:tabular-nums}
+.speedo span{font-size:15px;font-weight:600;color:var(--ink-2)}
+#recenter.call{width:auto;padding:0 18px 0 14px;display:inline-flex;align-items:center;gap:8px;font-weight:650;background:var(--go);color:var(--on-go);height:56px}
+#recenter span{display:none}#recenter.call span{display:inline}
+
+.dash .eta{flex:none;display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:10px;padding:14px 20px 4px}
+.dash .eta div{white-space:nowrap}
+.dash .eta b{display:block;font:800 30px/1 var(--sign-font);font-variant-numeric:tabular-nums}
+.dash .eta span{color:var(--ink-2);font-size:15px;font-weight:550}
+.dash .keys{flex:none;display:flex;gap:8px;padding:10px 12px calc(12px + env(safe-area-inset-bottom))}
+.dash .keys button{flex:1 1 0;min-height:68px;border:0;border-radius:18px;background:var(--panel-2);font-weight:650;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.dash .keys .recmark{width:20px;height:20px;margin:2px}
+.dash .keys button:not(.live) .recmark{background:transparent;border:3px solid var(--ink-2);box-shadow:none}
+.dash .keys #navEnd{background:var(--stop);color:var(--on-stop)}
+.dash .keys button[aria-pressed=true]:not(.live){background:var(--ink);color:var(--panel)}
+.dash .list{overflow-y:auto;padding:0 20px 8px;flex:1 1 auto}
+[data-layout=sheet] .dash{max-height:60%}
+[data-layout=sheet] .dash[data-steps=off] .list{display:none}
+[data-layout=side] .dash .list{order:3;border-top:1px solid var(--line)}
+[data-layout=side] #navSteps{display:none}
+@media (max-height:520px){.speedo{display:flex;align-items:baseline;gap:6px;padding:8px 12px 5px;min-width:0}.speedo b{font-size:30px}.sign{max-width:none}.sign .face{padding:8px 14px 6px 10px}.sign svg{width:60px;height:60px}.sign b{font-size:34px}.sign .what{font-size:21px}.sign .then{font-size:16px;padding:5px 12px 3px}.dash .eta{padding-top:10px}.dash .eta b{font-size:24px}.dash .keys button{min-height:60px}}
+@media (max-height:700px) and (min-height:521px){.sign svg{width:66px;height:66px}.sign b{font-size:38px}.sign .what{font-size:22px}.sign .face{padding:8px 14px 6px 10px}.sign .then{padding:5px 12px 3px;font-size:16px}.speedo b{font-size:32px}.speedo{min-width:72px}}
+[data-layout=sheet] .dash[data-steps=on]{max-height:min(60%,100% - 230px)}
+@media (max-width:370px){.sign svg{width:64px;height:64px}.sign b{font-size:38px}.sign .what{font-size:21px}.dash .eta b{font-size:25px}}
+.driving #practiceChip{display:none}

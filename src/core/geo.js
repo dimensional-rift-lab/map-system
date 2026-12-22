@@ -19,6 +19,8 @@ export class Projection {
 }
 
 export const dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
+/** Metres between two nearby {lat, lon} points. */
+export const metresBetween = (a, b) => { const r = Math.PI / 180; return R_EARTH * Math.hypot((b.lat - a.lat) * r, (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r)); };
 
 /** Closest point on segment a-b to p. Returns {x, y, t, d}. */
 export function projectOnSegment(px, py, ax, ay, bx, by) {

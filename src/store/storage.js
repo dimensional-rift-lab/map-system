@@ -100,7 +100,7 @@ export class Persistence {
     return local;
   }
   async saveTrip(mapId, tripJSON, all) {
-    if ((await this.local.set(`trips:${mapId}`, all)) === undefined) this.onProblem?.('This phone could not save the trip. Free up some space, then save a backup file.');
+    if ((await this.local.set(`trips:${mapId}`, all)) === undefined) this.onProblem?.('This device could not save the trip. Free up some space, then save a backup file.');
     this.askToKeep();
     return this.cloud.set(`trip-${mapId}-${tripJSON.id}`, tripJSON);
   }
